@@ -1,6 +1,6 @@
 # DEPENDENCIES
 Python 3.10+
-TidalPy >= 0.8.0 (uses only the new `_x` backend)
+TidalPy >= 0.8.0
 numpy
 scipy
 pandas

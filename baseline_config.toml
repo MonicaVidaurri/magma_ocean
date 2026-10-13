@@ -202,7 +202,7 @@ shear_solid_softening = 8.0         # How much the shear breaks down during the 
 
 [planet.tides]
 # Planetary tidal dissipation properties (solid-like mantle layer below the rheological transition)
-rheology_model = "Andrade"          # Any TidalPy rheology_x model name
+rheology_model = "Andrade"          # Any TidalPy.Rheology model name
 love_method = "radial_solver"       # "radial_solver" (full layered response, ~15x slower run) or "homogeneous" (fast)
 max_degree_l = 2                    # Maximum tidal harmonic degree
 eccentricity_truncation = 20        # Eccentricity function truncation (TidalPy: 2, 4, 6, 8, 10, 20, 50)

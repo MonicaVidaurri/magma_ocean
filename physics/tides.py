@@ -1,25 +1,19 @@
 """
-Dual-body tidal dissipation between the host star and a layered planet, using the TidalPy `_x` backend.
+Dual-body tidal dissipation between the host star and a layered planet, using TidalPy (>= 0.8).
 
-All TidalPy usage in the model is isolated in this module. TidalPy's classic modules are removed in v0.9.0, and the
-`_x` suffixes will be dropped at that point, so only the imports below should need updating.
+All TidalPy usage in the model is isolated in this module.
 """
 from collections import namedtuple
+import contextlib
 import logging
-import warnings
 
 import numpy as np
 
-# Importing any TidalPy module announces the classic-to-`_x` transition. This module only uses `_x` modules.
-warnings.filterwarnings('ignore', message="TidalPy's backend is changing")
-
-from TidalPy.structures_x.worlds import LayeredWorld, StarWorld
-from TidalPy.structures_x.layers import SolidLiquidLayer
-from TidalPy.Material_x.eos import make_material_eos
-from TidalPy.rheology_x import make_rheology
-from TidalPy.viscosity_x import make_viscosity
-from TidalPy.Tides_x.classes import make_tide
-from TidalPy.dynamics_x import OrbitSolver
+from TidalPy.Structures import TerrestrialWorld, StarWorld, Layer, make_tide
+from TidalPy.Material import Material, Phase, make_eos
+from TidalPy.Rheology import make_rheology
+from TidalPy.Dynamics import OrbitSolver
+from TidalPy.Utilities.logging import get_logger_config, set_console_level
 
 log = logging.getLogger(__name__)
 
@@ -45,13 +39,40 @@ def orbital_motion(semi_major_axis, mass_host, mass_planet, gravitational_consta
     return np.sqrt(gravitational_constant * (mass_host + mass_planet) / semi_major_axis**3)
 
 
-def _birch_murnaghan(reference_density, bulk_modulus, bulk_modulus_derivative, **material):
-    """Third-order Birch-Murnaghan material for a TidalPy layer; `material` adds e.g. the static shear modulus."""
-    return make_material_eos('birch_murnaghan', {
+@contextlib.contextmanager
+def _tidalpy_errors_only():
+    """
+    Print only TidalPy's errors inside the block.
+
+    TidalPy warns once per world, and the planet is a new world for every calibration step and rate evaluation, so its
+    warnings would print on every call. The two it gives here are expected: calibration steps and planets with a magma
+    layer (lighter than the solid it replaces) solve to a mass off the stated one, and the spin evolves through
+    near-synchronous states, where TidalPy's low-frequency continuation keeps the torque smooth.
+    """
+    console_level = get_logger_config()['console_level']
+    set_console_level('error')
+    try:
+        yield
+    finally:
+        set_console_level(console_level)
+
+
+def _birch_murnaghan(reference_density, bulk_modulus, bulk_modulus_derivative):
+    """Third-order Birch-Murnaghan equation of state for a TidalPy phase."""
+    return make_eos('birch_murnaghan', {
         'reference_density_kg_m3': reference_density,
         'reference_bulk_modulus_pa': bulk_modulus,
-        'bulk_modulus_derivative': bulk_modulus_derivative,
-        **material})
+        'bulk_modulus_derivative': bulk_modulus_derivative})
+
+
+def _solid(law, **phase):
+    """Solid material following the Birch-Murnaghan `law`; `phase` adds e.g. the shear modulus and viscosity laws."""
+    return Material(solid=Phase(eos=_birch_murnaghan(**law), **phase))
+
+
+def _liquid(law):
+    """Liquid-only material following the Birch-Murnaghan `law`; a layer made of it is liquid."""
+    return Material(liquid=Phase(eos=_birch_murnaghan(**law)))
 
 
 class TidalModel:
@@ -103,7 +124,7 @@ class TidalModel:
         self.mass_mantle       = mass_planet - mass_core
         self.radius_host       = radius_host
         self.mass_host         = mass_host
-        self.rheology_name     = planet_tides['rheology_model']
+        self.rheology          = make_rheology(planet_tides['rheology_model'])
         self.love_method       = planet_tides['love_method']
         self.min_thickness     = planet_tides['min_solid_layer_thickness']
         self.min_magma_thickness = structure['min_magma_layer_thickness']
@@ -126,7 +147,7 @@ class TidalModel:
 
         # Star: CPL with fixed k2 and Q. A star tidal scale < 1 is folded into Q (dissipation scales with k2 / Q).
         self.star = StarWorld('star', radius_host, mass_host)
-        self.star.set_tide_model(make_tide('cpl', {
+        self.star.set_tide_model(make_tide('fixed_q', {
             'fixed_k': [star_tides['fixed_k2']],
             'fixed_q': [star_tides['fixed_Q'] / star_tides['tidal_scale']],
         }))
@@ -155,14 +176,12 @@ class TidalModel:
         targets = (self.mass_core, self.mass_mantle)
         previous = None  # (log reference densities, log mass ratios) of the last iteration
         for iteration in range(_CALIBRATION_MAX_ITERS):
-            world = LayeredWorld('planet', self.radius_planet, self.mass_planet)
-            core = SolidLiquidLayer('core', 0, 0.0, self.radius_core, 0.0, is_tidal=False, is_solid=False)
-            core.set_eos(_birch_murnaghan(**self.core_law))
-            world.add_layer(core)
-            mantle = SolidLiquidLayer('mantle', 1, self.radius_core, self.radius_planet, 0.0)
-            mantle.set_eos(_birch_murnaghan(**self.mantle_law))
-            world.add_layer(mantle)
-            result = world.solve_eos()
+            world = TerrestrialWorld('planet', self.radius_planet, self.mass_planet)
+            world.add_layer(Layer('core', 0, 0.0, self.radius_core, material=_liquid(self.core_law), use_tides=False))
+            world.add_layer(Layer('mantle', 1, self.radius_core, self.radius_planet,
+                                  material=_solid(self.mantle_law)))
+            with _tidalpy_errors_only():
+                result = world.solve_eos()
             if not result['success']:
                 raise RuntimeError(f"TidalPy EOS solve failed while calibrating the planet structure: "
                                    f"{result['message']}")
@@ -195,12 +214,11 @@ class TidalModel:
 
     def _build_planet(self, viscosity_solid, shear_solid, radius_rheological):
         """Build and EOS-solve the layered planet for the current solid-layer properties and extent."""
-        world = LayeredWorld('planet', self.radius_planet, self.mass_planet)
+        world = TerrestrialWorld('planet', self.radius_planet, self.mass_planet)
         layer_index = 0
 
-        core = SolidLiquidLayer('core', layer_index, 0.0, self.radius_core, 0.0, is_tidal=False, is_solid=False)
-        core.set_eos(_birch_murnaghan(**self.core_law))
-        world.add_layer(core)
+        world.add_layer(Layer('core', layer_index, 0.0, self.radius_core, material=_liquid(self.core_law),
+                              use_tides=False))
         layer_index += 1
 
         # The magma layer is dropped when very thin (see min_magma_layer_thickness); the solid layer then reaches the
@@ -208,21 +226,20 @@ class TidalModel:
         if self.radius_planet - radius_rheological < self.min_magma_thickness:
             radius_rheological = self.radius_planet
 
-        mantle = SolidLiquidLayer('mantle', layer_index, self.radius_core, radius_rheological, 0.0)
-        mantle.set_eos(_birch_murnaghan(**self.mantle_law, shear_modulus_static_pa=shear_solid))
-        mantle.set_shear_viscosity(make_viscosity('constant', {'reference_viscosity_pas': viscosity_solid}))
-        mantle.set_shear_rheology(make_rheology(self.rheology_name))
-        world.add_layer(mantle)
+        mantle_material = _solid(
+            self.mantle_law,
+            shear_modulus={'model': 'constant', 'shear_modulus_pa': shear_solid},
+            shear_viscosity={'model': 'constant', 'reference_viscosity_pas': viscosity_solid})
+        world.add_layer(Layer('mantle', layer_index, self.radius_core, radius_rheological, material=mantle_material,
+                              shear_rheology=self.rheology))
         layer_index += 1
 
         if radius_rheological < self.radius_planet:
             # A static (equilibrium-tide) liquid; its load on the solid below depends on the density contrast.
             magma_law = dict(self.mantle_law)
             magma_law['reference_density'] *= 1.0 - self.magma_density_contrast
-            magma = SolidLiquidLayer('magma', layer_index, radius_rheological, self.radius_planet, 0.0,
-                                     is_tidal=False, is_solid=False, is_static=True)
-            magma.set_eos(_birch_murnaghan(**magma_law))
-            world.add_layer(magma)
+            world.add_layer(Layer('magma', layer_index, radius_rheological, self.radius_planet,
+                                  material=_liquid(magma_law), use_tides=False, is_static=True))
 
         world.set_tide_model(make_tide('rheology'))
         world.set_tide_config(love_method=self.love_method, layer_tidal_heating=False, **self.tide_config)
@@ -269,29 +286,29 @@ class TidalModel:
         solid_thickness = radius_rheological - self.radius_core
 
         # dU/dM - dU/dw is passed as its own per-mode sum: at small eccentricity the two separate sums nearly cancel.
-        self.star.calc_tides(mean_motion, spin_host, eccentricity, self.obliquity_host, semi_major_axis, mass_planet)
-        dUdM_host, dUdw_host, dUdO_host = self.star.get_tidal_potential_derivatives()
-        heating_host = self.star.get_tidal_heating()
+        tides_host = self.star.calc_tides(mean_motion, spin_host, eccentricity, self.obliquity_host, semi_major_axis,
+                                          mass_planet)
+        heating_host = tides_host['tidal_heating']
 
         da_dt = self.orbit_solver.calc_da_dt(mean_motion, semi_major_axis, eccentricity, mass_host, mass_planet,
-                                             dUdM_host)
+                                             tides_host['dU_dM'])
         de_dt = self.orbit_solver.calc_de_dt(mean_motion, semi_major_axis, eccentricity, mass_host, mass_planet,
-                                             dUdM_host, dUdw_host,
+                                             tides_host['dU_dM'], tides_host['dU_dw'],
                                              dU_dM_minus_dw=self.star.get_tidal_dU_dM_minus_dw())
-        dspin_dt_host = mass_planet * dUdO_host / self.moi_host
+        dspin_dt_host = mass_planet * tides_host['dU_dO'] / self.moi_host
 
         if solid_thickness >= self.min_thickness:
-            planet = self._build_planet(viscosity_solid, shear_solid, radius_rheological)
-            planet.calc_tides(mean_motion, spin_planet, eccentricity, self.obliquity_planet, semi_major_axis,
-                              mass_host)
-            dUdM_planet, dUdw_planet, dUdO_planet = planet.get_tidal_potential_derivatives()
-            heating_planet = planet.get_tidal_heating()
+            with _tidalpy_errors_only():
+                planet = self._build_planet(viscosity_solid, shear_solid, radius_rheological)
+                tides_planet = planet.calc_tides(mean_motion, spin_planet, eccentricity, self.obliquity_planet,
+                                                 semi_major_axis, mass_host)
+            heating_planet = tides_planet['tidal_heating']
             da_dt += self.orbit_solver.calc_da_dt(mean_motion, semi_major_axis, eccentricity, mass_planet, mass_host,
-                                                  dUdM_planet)
+                                                  tides_planet['dU_dM'])
             de_dt += self.orbit_solver.calc_de_dt(mean_motion, semi_major_axis, eccentricity, mass_planet, mass_host,
-                                                  dUdM_planet, dUdw_planet,
+                                                  tides_planet['dU_dM'], tides_planet['dU_dw'],
                                                   dU_dM_minus_dw=planet.get_tidal_dU_dM_minus_dw())
-            dspin_dt_planet = mass_host * dUdO_planet / self.moi_planet
+            dspin_dt_planet = mass_host * tides_planet['dU_dO'] / self.moi_planet
             tidal_scale_planet = ((radius_rheological**3 - self.radius_core**3) / self.radius_planet**3)
         else:
             heating_planet     = 0.0

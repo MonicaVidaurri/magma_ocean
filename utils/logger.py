@@ -47,7 +47,8 @@ def setup_logging(level='INFO', log_file=None, console=True):
     """
     logger = logging.getLogger(LOGGER_NAME)
     logger.setLevel(level)
-    # Do not pass records to the root logger; TidalPy installs its own root-level handlers.
+    # Do not pass records to the root logger, so a root-level handler (e.g., a notebook's) does not print them twice.
+    # TidalPy (>= 0.8) logs through its own C++ logger, not Python's logging.
     logger.propagate = False
 
     for handler in list(logger.handlers):

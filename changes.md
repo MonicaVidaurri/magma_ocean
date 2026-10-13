@@ -38,3 +38,8 @@
 - The implicit solvers get a bounded finite-difference Jacobian. scipy's default estimator grew the step for weakly coupled columns (solid water and oxygen) without limit until it overflowed and passed an infinite state to the model (2 of 65 exploration runs failed this way).
 - The structure calibration uses a secant step; the plain ratio update cycled for planets of a few Earth masses, where self-compression makes mass grow faster than reference density.
 - `model.tex` parameter table listed baseline values (core 0.19 R, 2 oceans) instead of trappist1e's (0.55 R, 1 ocean).
+
+## 2026-10 TidalPy 0.8.0
+
+- Ported `physics/tides.py` from the pre-release `_x` modules to the TidalPy 0.8.0 API (`Structures`, `Material`, `Rheology`, `Dynamics`). Layers now take a `Material`: the core and magma are liquid-only Birch-Murnaghan materials, and the mantle is a solid one with a constant shear modulus and viscosity. The structure, rheology (Andrade, alpha 0.3, zeta 1), and tide settings are unchanged.
+- TidalPy 0.8.0 warns once per world when a solved mass is more than 1% off the stated mass or the spin is within 0.1% of the mean motion. The planet is rebuilt for every rate evaluation, and both are expected here (calibration steps and the lighter magma layer; evolution through spin locks), so only TidalPy errors are printed during those solves.
