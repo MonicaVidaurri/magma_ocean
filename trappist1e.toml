@@ -1,6 +1,8 @@
 # ==============================================================================
 # TRAPPIST-1e Configuration File
 # ==============================================================================
+    #TRAPPIST 1e: Rp = 0.92, Rc = 0.19, Mp = 0.692, core_fraction = 0.236
+    #       mantle_temp = 3000, a = 2.925e-2, tday = 6.1
 [simulation]
 version = "0.8d"  # simulation version just for tracking changes.
 # Primary numerical solver and integration settings
@@ -23,7 +25,7 @@ degas_step_size = 1000.0           # 1km resolution for melt zones
 mass_star_relative = 0.0898         # 8.98% of Solar Mass
 lum_star_relative = 0.000553        # 0.055% of Solar Luminosity (Bolometric)
 host_radius = 8.291e7               # ~0.1192 R_sun (m)
-spin_days = 3.295                   # Currently favored rotation period
+spin_days = 6.1                  # Currently favored rotation period
 stellar_track_file = "data/stellar_dataTrappist1.txt"  # BHAC15 0.09 Msun track
 
 [star.xuv]
@@ -40,14 +42,14 @@ moi_factor = 0.216                  # Fully convective; BHAC15 gyration radius a
 # Planet Bulk Parameters (TRAPPIST-1e)
 # ==============================================================================
 [planet]
-albedo = 0.30                       # Bond albedo (Earth-like estimate)
+albedo = 0.25                       # Bond albedo (Earth-like estimate)
 radius_planet_relative = 0.92       # Measured (R_earth)
 mass_planet_relative = 0.692        # Measured (M_earth)
-radius_core_relative = 0.55         # Consistent with Earth-like iron core (Agol 2021)
-core_mass_fraction = 0.32           # Earth-like mass fraction (~32%)
+radius_core_relative = 0.19         # Consistent with Earth-like iron core (Agol 2021)
+core_mass_fraction = 0.236           # Earth-like mass fraction (~32%)
 ocean_mass_multiplier = 1.0         # x Earth Oceans (TRAPPIST-1e is rockier than b/c/f/g)
 initial_mantle_temp = 3000.0        # Post-impact magma ocean start
-initial_spin_multiplier = 10.00
+initial_spin_multiplier = 1
 
 [planet.orbit]
 initial_semi_major_axis = 0.02925   # (au)
