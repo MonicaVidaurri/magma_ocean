@@ -3,9 +3,9 @@ Figures comparing tides-on and tides-off runs from an auto_run.py sweep.
 
 Figures (saved in <sweep>/plots):
 
-- ``metrics_vs_eccentricity.png``: magma ocean lifetime, water-loss timing, peak outgassing time, and the time to
-  degas the water stored in the solid mantle, versus initial eccentricity, one line per initial spin, with the
-  tides-off result as a dashed reference.
+- ``metrics_vs_eccentricity.png``: magma ocean lifetime, water-loss timing, peak surface water time, water released by
+  volcanism, returns to a magma ocean, and the final mantle water, versus initial eccentricity, one line per initial
+  spin, with the tides-off result as a dashed reference.
 - ``timeseries_spin<S>.png``: time series for each initial spin S, one line per eccentricity plus tides off.
 - ``lifetime_ratio.png``: magma ocean lifetime with tides divided by without, over the eccentricity-spin grid.
 - ``map_<column>.png``: one output column (default PO2) over the initial eccentricity-spin grid at snapshot times.
@@ -43,12 +43,16 @@ SPIN_KEY = 'planet.initial_spin_multiplier'
 ORDINAL_BLUES = ('#86b6ef', '#6da7ec', '#5598e7', '#3987e5', '#2a78d6', '#256abf', '#1c5cab', '#184f95', '#104281',
                  '#0d366b')
 
+LIFETIME_COLUMN = 'time_magma_ocean_end_years'
+
 METRICS = (
     # column, axis label, log scale
-    ('time_bulk_melt_below_critical_years', 'Magma ocean lifetime [yr]\n(bulk melt < critical)', True),
+    (LIFETIME_COLUMN, 'Magma ocean lifetime [yr]\n(liquid-top weight < 0.5)', True),
     ('time_water_lost_50pct_years', 'Time to lose 50% of water [yr]', True),
     ('time_peak_surface_water_years', 'Time of peak surface water [yr]', True),
-    ('time_solid_water_half_degassed_years', 'Time to degas half of the\nsolid-mantle water [yr]', True),
+    ('water_volcanic_degassed_kg', 'Water released by\nvolcanism [kg]', True),
+    ('magma_ocean_returns', 'Returns to a magma ocean', False),
+    ('water_solid_final_kg', 'Mantle water at end [kg]', True),
 )
 
 
@@ -106,7 +110,7 @@ def plot_metrics(summary, plot_dir):
     tides_off = summary[~summary['tides_on']]
     spins = sorted(tides_on[SPIN_KEY].unique())
 
-    fig, axes = plt.subplots(2, 2, figsize=(11, 8), sharex=True)
+    fig, axes = plt.subplots(3, 2, figsize=(11, 11), sharex=True)
     for axis, (column, label, log_y) in zip(axes.flat, METRICS):
         _style_plain(axis, label, log_y)
         for index, spin in enumerate(spins):
@@ -121,7 +125,8 @@ def plot_metrics(summary, plot_dir):
                           markerfacecolor='white', markeredgecolor=color, markeredgewidth=1.5)
         if len(tides_off):
             baseline, _ = _metric_or_end(tides_off, column)
-            axis.axhline(baseline[0], color=INK_PRIMARY, linestyle='--', linewidth=1.5, label='tides off')
+            if not log_y or baseline[0] > 0.0:
+                axis.axhline(baseline[0], color=INK_PRIMARY, linestyle='--', linewidth=1.5, label='tides off')
     for axis in axes[-1]:
         axis.set_xlabel('Initial eccentricity', color=INK_PRIMARY)
     axes[0, 0].legend(fontsize=8, frameon=False)
@@ -154,12 +159,14 @@ def plot_timeseries(summary, plot_dir):
     paths = []
 
     panels = (
-        # column(s), label, log, scale
-        ('temp_mantle', 'Mantle potential T [K]', False),
-        ('meltfrac', 'Bulk melt fraction [%]', False),
-        ('Q_tid', 'Tidal heating [W]', True),
-        (('mass_water_vapor', 'mass_water_ocean'), 'Surface water / initial', True),
-        ('PO2', 'O$_2$ pressure [Pa]', True),
+        # column(s), label, log, floor of a log axis (values far below it are numerical residue)
+        ('temp_mantle', 'Mantle potential T [K]', False, None),
+        ('lid_thickness', 'Lid thickness [km]', False, None),
+        ('Q_tid', 'Tidal heating [W]', True, 1e10),
+        ('outgassing_rate', 'Outgassing [kg/s]', True, 1e-3),
+        (('mass_water_vapor', 'mass_water_ocean'), 'Surface water / initial', True, 1e-8),
+        ('mass_water_solid', 'Mantle water / initial', True, 1e-8),
+        ('PO2', 'O$_2$ pressure [Pa]', True, 1e-2),
     )
 
     def column_values(table, column):
@@ -171,7 +178,7 @@ def plot_timeseries(summary, plot_dir):
         subset = tides_on[tides_on[SPIN_KEY] == spin].sort_values(ECC_KEY)
         colors = ordinal_colors(len(subset))
         fig, axes = plt.subplots(len(panels), 1, figsize=(9, 2.3 * len(panels) + 0.6), sharex=True)
-        for axis, (column, label, log_y) in zip(axes, panels):
+        for axis, (column, label, log_y, floor) in zip(axes, panels):
             style_axis(axis, label, log_y=log_y)
             for color, (_, row) in zip(colors, subset.iterrows()):
                 table = pd.read_csv(row['output_table'], sep='\t')
@@ -185,8 +192,9 @@ def plot_timeseries(summary, plot_dir):
                     values = np.where(values > 0.0, values, np.nan)
                 axis.plot(baseline_table['time_yr'], values, color=INK_PRIMARY, linestyle='--', linewidth=1.5,
                           label='tides off')
-            if log_y:
-                axis.set_ylim(bottom=1e-8 if column != 'Q_tid' else 1e10)
+            if floor is not None and axis.get_ylim()[1] > 10.0 * floor:
+                # Only clip when the data reach well above the floor; otherwise the axis would invert.
+                axis.set_ylim(bottom=max(floor, axis.get_ylim()[0]))
         axes[0].legend(fontsize=8, frameon=False, ncol=2)
         axes[-1].set_xlabel('Time [yr]', color=INK_PRIMARY)
         fig.suptitle(f'Initial spin = {spin:g} x orbital motion', color=INK_PRIMARY)
@@ -218,7 +226,7 @@ def plot_lifetime_ratio(summary, plot_dir):
     tides_off = summary[~summary['tides_on']]
     if not len(tides_off):
         return None
-    column = 'time_bulk_melt_below_critical_years'
+    column = LIFETIME_COLUMN
     baseline, _ = _metric_or_end(tides_off, column)
     eccentricities = sorted(tides_on[ECC_KEY].unique())
     spins = sorted(tides_on[SPIN_KEY].unique())
@@ -315,8 +323,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Plot an auto_run.py tides on/off sweep.')
     parser.add_argument('sweep_dir', help='Directory holding sweep_summary.tsv.')
     parser.add_argument('--map-column', default='PO2', help='Output column for the snapshot maps (default: PO2).')
-    parser.add_argument('--map-times', type=float, nargs='+', default=[1e5, 1e6, 1e7, 1e8, 1e9],
-                        help='Snapshot times in years (default: 1e5 1e6 1e7 1e8 1e9).')
+    parser.add_argument('--map-times', type=float, nargs='+', default=[1e5, 1e6, 1e7, 1e8, 1e9, 8e9],
+                        help='Snapshot times in years (default: 1e5 1e6 1e7 1e8 1e9 8e9).')
     parser.add_argument('--map-floor', type=float, default=1e-10,
                         help='Lowest value on the maps\' log color scale (default: 1e-10).')
     args = parser.parse_args(argv)

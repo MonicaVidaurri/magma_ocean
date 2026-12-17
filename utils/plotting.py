@@ -62,15 +62,6 @@ def _legend(*axes):
                    labelcolor=INK_PRIMARY)
 
 
-def outgassing_rate(results):
-    """
-    Water flux from the interior (melt and solid mantle) to the surface (kg/s): the growth of the vapor and ocean
-    inventories plus what escape removes from them.
-    """
-    water_surface = results['mass_water_vapor'] + results['mass_water_ocean']
-    return np.gradient(water_surface, results['t']) + results['water_loss_rate']
-
-
 def plot_run(results, save_prefix, water_scale=None):
     """
     Save the orbit, outgassing, and heating figures of one run.
@@ -113,15 +104,21 @@ def plot_run(results, save_prefix, water_scale=None):
     finish(fig, axes, 'orbit')
 
     # --- Figure 2: outgassing ---
+    # outgassing_rate is built from RHS terms in utils/postprocess.py (connected melt plus volcanism).
     fig, axes = _new_figure(2, 'Outgassing')
-    style_axis(axes[0], 'Outgassing rate [kg/s]', log_y=True)
-    axes[0].plot(t_years, _positive(outgassing_rate(results)), color=SERIES_COLORS[0], label='Interior total',
+    style_axis(axes[0], 'Water flux [kg/s]', log_y=True)
+    axes[0].plot(t_years, _positive(results['outgassing_rate']), color=SERIES_COLORS[0], label='Interior total',
                  **solid)
-    axes[0].plot(t_years, _positive(results['degassing_rate']), color=SERIES_COLORS[2], label='Solid mantle',
+    axes[0].plot(t_years, _positive(results['degassing_rate']), color=SERIES_COLORS[2], label='Volcanic',
                  **solid)
+    axes[0].plot(t_years, _positive(results['water_loss_rate']), color=SERIES_COLORS[4], label='Escape',
+                 linewidth=1.2)
+    if np.any(results['regassing_rate'] > 0.0):
+        axes[0].plot(t_years, _positive(results['regassing_rate']), color=SERIES_COLORS[6], label='Regassing',
+                     linewidth=1.2)
     axes[0].set_ylim(bottom=FLOOR_OUTGASSING_KG_S)
-    twin = _twin(axes[0], 'Bulk melt fraction')
-    twin.plot(t_years, results['meltfrac'], color=SERIES_COLORS[1], label='Melt fraction', **dotted)
+    twin = _twin(axes[0], 'Liquid-top weight b')
+    twin.plot(t_years, results['liquid_weight'], color=SERIES_COLORS[1], label='b', **dotted)
     twin.set_ylim(0.0, 1.0)
     _legend(axes[0], twin)
     style_axis(axes[1], 'Atmospheric pressure [Pa]', log_y=True)
@@ -145,5 +142,24 @@ def plot_run(results, save_prefix, water_scale=None):
     twin.plot(t_years, results['tidal_shear'] / 1e9, color=SERIES_COLORS[1], label='Shear modulus', **dotted)
     _legend(axes[1], twin)
     finish(fig, axes, 'heating')
+
+    # --- Figure 4: interior and lid ---
+    fig, axes = _new_figure(3, 'Interior and lid')
+    style_axis(axes[0], 'Temperature [K]')
+    axes[0].plot(t_years, results['temp_mantle'], color=SERIES_COLORS[0], label='Mantle (potential)', **solid)
+    axes[0].plot(t_years, results['temp_surface'], color=SERIES_COLORS[1], label='Surface', **solid)
+    _legend(axes[0])
+    style_axis(axes[1], 'Heat flux [W/m$^2$]', log_y=True)
+    axes[1].plot(t_years, _positive(results['heat_flux']), color=SERIES_COLORS[0], label='Surface', **solid)
+    axes[1].plot(t_years, _positive(results['mantle_heat_flux']), color=SERIES_COLORS[2], label='From mantle',
+                 linewidth=1.2)
+    _legend(axes[1])
+    style_axis(axes[2], 'Lid thickness [km]')
+    axes[2].plot(t_years, results['lid_thickness'] / 1e3, color=SERIES_COLORS[0], label='Lid', **solid)
+    twin = _twin(axes[2], 'Water in mantle [ppm]')
+    twin.plot(t_years, results['water_frac_mantle'] * 1e6, color=SERIES_COLORS[1], label='Mantle water',
+              **dotted)
+    _legend(axes[2], twin)
+    finish(fig, axes, 'interior')
 
     return saved

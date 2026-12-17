@@ -1,0 +1,53 @@
+# ==============================================================================
+# GJ 1132b Configuration File
+# For comparison with Schaefer et al. (2016, ApJ 829, 63), who modeled the planet's magma ocean, water loss, and O2
+# buildup without tides. Planet and star from Berta-Thompson et al. (2015), as used there.
+# ==============================================================================
+[simulation]
+version = "0.9.0"                     # simulation version just for tracking changes.
+method = "BDF"
+start_time_years = 1.0
+end_time_years = 8.0e9
+tides_on = false
+
+# ==============================================================================
+# Host Star (GJ 1132, M4.5V)
+# ==============================================================================
+[star]
+mass_star_relative = 0.181          # Solar masses (Berta-Thompson et al. 2015)
+lum_star_relative = 0.00438         # Present-day bolometric luminosity (L_sun); the track sets the evolving value
+host_radius = 1.44e8                # 0.207 R_sun (m)
+spin_days = 125.0                   # Rotation period; only affects the (negligible) stellar tides
+stellar_track_file = "data/stellar_dataGJ1132.txt"  # BHAC15, log L interpolated between 0.17 and 0.20 Msun
+
+[star.xuv]
+f_sat = 1.0e-3                      # Saturated L_xuv / L_bol
+decay_beta = -1.23                  # Ribas et al. decay slope
+tsat_years = 1.0e9                  # M-dwarf saturation lasts ~1 Gyr
+heating_efficiency = 0.15           # Standard hydrodynamic efficiency
+
+[star.tides]
+moi_factor = 0.212                  # Fully convective; BHAC15 k2conv^2 at 5 Gyr
+
+# ==============================================================================
+# Planet (GJ 1132b)
+# ==============================================================================
+[planet]
+albedo = 0.30                       # Bond albedo (assumed)
+radius_planet_relative = 1.16       # Berta-Thompson et al. (2015)
+mass_planet_relative = 1.62         # Berta-Thompson et al. (2015)
+radius_core_relative = 0.55         # Earth-like core (assumed)
+core_mass_fraction = 0.32           # Earth-like core (assumed)
+ocean_mass_multiplier = 10.0        # Earth oceans. Schaefer et al. explored a range; sweep this for the comparison.
+initial_mantle_temp = 3470.0        # Initial bulk melt fraction about 0.8 (as the other examples)
+initial_spin_multiplier = 1.63      # 1-day primordial spin (orbital period / 1 day)
+
+[planet.orbit]
+initial_semi_major_axis = 0.0153    # (au)
+initial_eccentricity = 0.05         # Only used with tides on (observed e < 0.22)
+
+[planet.convection]
+tectonic_mode = "stagnant_lid"
+
+[planet.atmosphere.escape]
+xuv_model = 1

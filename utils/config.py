@@ -32,6 +32,13 @@ RETIRED_KEYS = (
     (('planet', 'convection'), 'phase_transition_width', 'phases were replaced by one continuous model'),
     (('planet', 'thermodynamics'), 'dry_solid_threshold', 'phases were replaced by one continuous model'),
     (('planet', 'thermodynamics'), 'temp_solidus_static', 'melt is now always taken from the mantle grid'),
+    (('numerical',), 'degas_step_size', 'degas2 was replaced by melt-production volcanism ([planet.volcanism])'),
+    (('numerical',), 'max_fixed_point_iters', 'the redox solver was replaced (utils/redox.py)'),
+    (('numerical',), 'fallback_iter_threshold', 'the redox solver was replaced (utils/redox.py)'),
+    (('numerical',), 'max_iterations', 'the redox solver was replaced (utils/redox.py)'),
+    (('numerical',), 'solver_tolerance', 'the redox solver was replaced (utils/redox.py)'),
+    (('numerical',), 'degas_max_depth',
+     'degas2 was replaced by melt-production volcanism; see planet.volcanism.max_melt_extraction_pressure_gpa'),
 )
 
 

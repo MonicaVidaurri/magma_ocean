@@ -54,15 +54,6 @@ def test_dry_planet_runs(tmp_path):
     assert np.all(results['mass_water_fluid'] == 0.0)
 
 
-def test_no_solid_state_degassing_beneath_deep_liquid_layer(trappist_model):
-    """Solid-state degassing only draws on melt in the solid-like layer, not on the magma ocean itself."""
-    state = trappist_model.initial_state()
-    diagnostics = trappist_model.evaluate(3.15e7, state)[1]
-    liquid_depth = trappist_model.planet.radius - diagnostics['radius_rheological']
-    assert liquid_depth > trappist_model.params['numerical']['degas_max_depth']
-    assert diagnostics['degassing_rate'] == 0.0
-
-
 def test_fixed_eccentricity_holds_e_but_not_a(trappist_params):
     import copy
     from ODEs.combined_ode import MagmaOceanModel
@@ -89,3 +80,22 @@ def test_fixed_spin_holds_spin(trappist_params):
     dstate_dt, diagnostics = model.evaluate(3.15e10, state)
     assert dstate_dt[3] == 0.0
     assert diagnostics['Q_tid'] > 0.0
+
+
+def test_crossings_are_interpolated_in_log_time():
+    from utils.postprocess import _crossings, _first_drop
+    t_years = np.array([1.0, 10.0, 100.0, 1000.0])
+    values = np.array([1.0, 0.8, 0.2, 0.9])
+    down, up = _crossings(t_years, values, 0.5)
+    assert np.isclose(down[0], 10.0**1.5)                     # halfway between 0.8 and 0.2 in log t
+    assert np.isclose(up[0], 100.0 * 10.0**(3.0 / 7.0))
+    assert np.isnan(_first_drop(t_years, values, 0.1))
+
+
+def test_output_times_merge_solver_steps_and_grid():
+    from run_model import output_times
+    steps = np.array([1.0, 2.0, 50.0, 1000.0])
+    times, from_grid = output_times(steps, 1.0, 1000.0, 2)
+    assert np.all(np.diff(times) > 0.0)
+    assert np.all(np.isin(steps, times[~from_grid]))
+    assert from_grid.sum() == 5                                # 10^0.5 ... 10^2.5, inside (1, 1000)

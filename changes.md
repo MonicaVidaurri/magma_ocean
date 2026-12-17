@@ -43,3 +43,60 @@
 
 - Ported `physics/tides.py` from the pre-release `_x` modules to the TidalPy 0.8.0 API (`Structures`, `Material`, `Rheology`, `Dynamics`). Layers now take a `Material`: the core and magma are liquid-only Birch-Murnaghan materials, and the mantle is a solid one with a constant shear modulus and viscosity. The structure, rheology (Andrade, alpha 0.3, zeta 1), and tide settings are unchanged.
 - TidalPy 0.8.0 warns once per world when a solved mass is more than 1% off the stated mass or the spin is within 0.1% of the mean motion. The planet is rebuilt for every rate evaluation, and both are expected here (calibration steps and the lighter magma layer; evolution through spin locks), so only TidalPy errors are printed during those solves.
+
+## 2026-12 Rework
+
+Aimed at 8 Gyr runs with and without tides. Found by the long-run outgassing investigation (spiky outgassing).
+Version 0.9.0: every config's `simulation.version` is now "0.9.0" (was "0.8d"; baseline "0.1"), and the package
+exposes `__version__` in `__init__.py`. Output file names carry the version, so new runs are labeled `_v0.9.0_`.
+
+- **Lid.** New state: lid thickness (stagnant lid, or lithosphere for a mobile lid), grown by a Stefan balance between
+  the surface flux and the flux reaching the lid base. Heat crosses the boundary layer and the lid in series. The
+  liquid-top weight is evaluated at the lid base, so a magma ocean hands over smoothly to solid convection. The old
+  model cooled a fully molten layer with the bulk-mantle viscosity, so the liquid layer never froze in 1 Gyr.
+- **Tectonics switch** `planet.convection.tectonic_mode`: `stagnant_lid` (Solomatov & Moresi 2000) or `mobile_lid`.
+  Earth uses mobile lid; the exoplanet configs use stagnant lid.
+- **Volcanism replaces solid-state degassing (degas2).** Melt is made where the adiabat crosses the solidus below the
+  lid, at the rate convection carries mantle through that zone. Water enters the melt by batch melting; the extrusive
+  part degasses down to its solubility at the vent pressure (atmosphere plus any ocean column). The old scheme's
+  300 km depth gate made the late outgassing burst. Erupted melt carries heat out of the mantle.
+- **Regassing** at subduction zones (mobile lid only, Cowan & Abbot 2014 form).
+- **Reservoirs.** Only melt connected to the surface exchanges water and oxygen with the atmosphere. Initial water is
+  split between melt and solid by equilibrium partitioning (the old start put the below-solidus mantle at the bulk
+  concentration).
+- **Sealed melt reservoir** (new states 10 and 11, `mass_water_sealed`, `mass_oxygen_sealed`; states 5 and 8 are now
+  the deep mantle). Melt cut off from the surface by a frozen top or a lid used to be averaged into the whole mantle,
+  so it came back with the mantle's mean oxygen (thousands of times lower) when it reconnected. Every small change
+  of a lid in balance pumped water and oxygen into the mantle, and the exchange reversed within a fraction of a
+  millimeter of lid, which stalled the solver (TRAPPIST-1e with tides: 80 min, or hung). Sealed melt now keeps its
+  water and oxygen; connected and sealed melt mix on the melt-region overturn time, sealed melt and the deep mantle
+  on the mantle overturn time, with a smooth transfer and no switch. TRAPPIST-1e with tides runs in about 8 min. Its
+  thermostat stage now degasses about half the mantle water through the melt region (water lost 93% -> 98%).
+  Output columns `mass_water_solid` and `mass_O2_solid` stay the whole mantle; new columns `mass_water_sealed`,
+  `mass_O2_sealed`, `mass_sealed`, `water_frac_sealed`, `water_frac_deep`, `exchange_mixing_rate`,
+  `mantle_mixing_rate`.
+- **Surface water could stick below zero.** The fluid water was clamped at zero inside the RHS, so the RHS was flat
+  below zero and an integrator overshoot after a fast drain was never repaid (down to -1e-4 oceans). A deficit is now
+  continued oddly through zero (dissolved in the connected melt, escape in reverse at the mirror inventory's rate).
+- **Escape.** The H flux could exceed the energy limit (5 to 13 times for Earth); it now uses the exact energy-limited
+  partition with O drag, limited by diffusion through a cold trap. Escape draws only on surface water (vapor and
+  ocean), not on water dissolved in the melt.
+- **Redox.** Rewritten (`utils/redox.py`): one solve in log PO2 for the whole range, replacing
+  `get_massbalance2/4.py` and `get_fO2.py`. Fixed the fO2 bar/Pa mix-up and the FeO1.5/FeO vs Fe2O3/FeO ratio (net PO2
+  was about 3000 times too low), and the bisection noise in PO2.
+- **Background gas** `planet.atmosphere.background_pressure` (N2) enters the radiation, the cold trap, and the vent
+  pressure. Earth uses 0.79 bar.
+- **Outputs.** Log-spaced output times are added to the solver steps (`simulation.output_points_per_decade`). The
+  outgassing rate is built from RHS terms, not by differencing the output. Summary times are interpolated in log time.
+  New summary metrics: magma ocean end and returns, cumulative volcanic degassing, regassing, outgassing, escape, and
+  tidal heat. New output columns follow the old ones. `degassing_rate` is now the volcanic rate.
+- **Configs.** Default end time 8 Gyr; tighter default tolerances (rtol 1e-5, atol 1e-8, O2 to 1 Pa). Earth core
+  fixed (0.546 R, 0.325 M; the old values implied a 129,000 kg/m^3 core). Baseline core default 0.55 R, 0.32 M. New
+  `gj1132b.toml` and BHAC15 track `data/stellar_dataGJ1132.txt` for comparison with Schaefer et al. (2016).
+- **Numerics.** The lid has its own absolute tolerance (`simulation.atol_lid_thickness`, 1 mm): tracking an eroding
+  lid to micrometers needed steps below the float spacing of time at Gyr ages and the solver failed. The surface
+  temperature root is solved to machine precision. The freezing-front exchange is upwinded with a tanh blend below a
+  tenth of the secular rate (melt-region mass / age); the connection exchange has no switch (see Sealed melt
+  reservoir).
+- Retired keys (rejected if present): `numerical.degas_step_size`, `degas_max_depth`, `max_fixed_point_iters`,
+  `fallback_iter_threshold`, `max_iterations`, `solver_tolerance`.

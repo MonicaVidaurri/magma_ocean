@@ -46,16 +46,62 @@ def absolute_tolerances(model, scaler):
     """
     Per-component absolute tolerances in scaled units.
 
-    Every component uses ``simulation.atol`` except the fluid water, whose tolerance must resolve the escape taper
-    (W_taper, the water column of ``taper_pressure``). A coarser tolerance lets the solver step back and forth across
-    the taper's linear zone once the water is gone, which stalls the integration.
+    Every component uses ``simulation.atol`` except two fluid inventories whose small values matter:
+
+    - Fluid water: the tolerance must resolve the escape taper (W_taper, the water column of ``taper_pressure``). A
+      coarser tolerance lets the solver step back and forth across the taper's linear zone once the water is gone,
+      which stalls the integration.
+    - Fluid oxygen: the tolerance is at most the O2 column of ``simulation.atol_pressure_O2`` (Pa), so the O2 pressure
+      is error-controlled down to that level after the melt has frozen and the oxygen sits in the atmosphere.
+
+    The lid thickness has its own tolerance, ``simulation.atol_lid_thickness`` (m), independent of ``atol``. When a
+    reheated mantle melts its lid from below, the last meters disappear in hours; tracking them to micrometers needs
+    steps below the spacing of floating-point times at Gyr ages, and the solver fails. A millimeter changes the
+    temperature drop across the lid by q D / k, about 0.25 K even at 1000 W/m^2.
     """
     params    = model.params
     tolerance = np.full(scaler.y_scales.size, params['simulation']['atol'], dtype=np.float64)
-    water_taper = (params['planet']['atmosphere']['escape']['taper_pressure'] * model.planet.surface_area
-                   / model.planet.gravity)
+    column_per_pa = model.planet.surface_area / model.planet.gravity      # kg of gas per Pa of surface pressure
+    water_taper = params['planet']['atmosphere']['escape']['taper_pressure'] * column_per_pa
     tolerance[6] = min(tolerance[6], 0.1 * water_taper / scaler.y_scales[6])
+    tolerance[7] = min(tolerance[7], params['simulation']['atol_pressure_O2'] * column_per_pa / scaler.y_scales[7])
+    tolerance[9] = params['simulation']['atol_lid_thickness'] / scaler.y_scales[9]
     return tolerance
+
+
+def output_times(t_accepted, start_sec, end_sec, points_per_decade):
+    """
+    Output times: every accepted solver step plus a log-spaced grid.
+
+    The solver's steps resolve fast events (they shrink where the state changes quickly); the grid fills quiet
+    stretches where the steps are long, so plots and crossing times do not depend on how far the solver stepped.
+
+    Parameters
+    ----------
+    t_accepted : ndarray
+        Accepted solver times (s), increasing.
+    start_sec, end_sec : float
+        Integration interval (s); the start must be positive for a log grid.
+    points_per_decade : int
+        Grid density; 0 keeps only the accepted steps.
+
+    Returns
+    -------
+    times : ndarray
+        Sorted, unique output times within [t_accepted[0], t_accepted[-1]].
+    from_grid : ndarray of bool
+        True where the time came from the grid and must be read from the dense output.
+    """
+    if points_per_decade <= 0 or start_sec <= 0.0:
+        return t_accepted, np.zeros(t_accepted.size, dtype=bool)
+    decades = np.log10(end_sec / start_sec)
+    grid = np.logspace(np.log10(start_sec), np.log10(end_sec), int(np.ceil(decades * points_per_decade)) + 1)
+    grid = grid[(grid > t_accepted[0]) & (grid < t_accepted[-1])]
+    grid = grid[~np.isin(grid, t_accepted)]
+    times = np.concatenate((t_accepted, grid))
+    from_grid = np.concatenate((np.zeros(t_accepted.size, dtype=bool), np.ones(grid.size, dtype=bool)))
+    order = np.argsort(times, kind='stable')
+    return times[order], from_grid[order]
 
 
 def finite_difference_jacobian(rhs, atol):
@@ -108,7 +154,8 @@ def integrate(model, show_progress=True):
     Returns
     -------
     t_sec : ndarray
-        Accepted solver times (s).
+        Output times (s): the accepted solver steps plus a log-spaced grid read from the dense output (see
+        `output_times`).
     states : ndarray, shape (num_states, n)
         States at those times (SI units).
     success : bool
@@ -142,13 +189,20 @@ def integrate(model, show_progress=True):
         implicit = sim['method'] in ('BDF', 'Radau', 'LSODA')
         solution = solve_ivp(
             tracked_rhs, (scaler.scale_time(start_sec), scaler.scale_time(end_sec)),
-            scaler.scale_state(initial_state), method=sim['method'], rtol=sim['rtol'], atol=atol,
+            scaler.scale_state(initial_state), method=sim['method'], rtol=sim['rtol'], atol=atol, dense_output=True,
             **({'jac': finite_difference_jacobian(scaled_rhs, atol)} if implicit else {}))
 
-    t_sec  = scaler.unscale_time(solution.t)
-    states = scaler.unscale_state(solution.y)
+    times_scaled, from_grid = output_times(solution.t, scaler.scale_time(start_sec), scaler.scale_time(end_sec),
+                                           sim['output_points_per_decade'])
+    states_scaled = np.empty((initial_state.size, times_scaled.size), dtype=np.float64)
+    states_scaled[:, ~from_grid] = solution.y
+    if np.any(from_grid):
+        states_scaled[:, from_grid] = solution.sol(times_scaled[from_grid])
+    t_sec  = scaler.unscale_time(times_scaled)
+    states = scaler.unscale_state(states_scaled)
     if solution.success:
-        log.info(f"Integration finished at {t_sec[-1] / seconds_per_yr:0.3e} yr ({solution.t.size} steps).")
+        log.info(f"Integration finished at {t_sec[-1] / seconds_per_yr:0.3e} yr ({solution.t.size} steps, "
+                 f"{t_sec.size} output times).")
     else:
         log.error(f"Integration failed at {t_sec[-1] / seconds_per_yr:0.3e} yr: {solution.message}")
     return t_sec, states, bool(solution.success), str(solution.message)
@@ -222,6 +276,35 @@ def results_table(results, params, water_scale):
         'mass_water_ocean': results['mass_water_ocean'] / water_scale,
         'degassing_rate': results['degassing_rate'],
         'water_loss_rate': results['water_loss_rate'],
+        # --- Added 2026-12 (lid, volcanism, water cycle, escape limits). degassing_rate is now volcanic. ---
+        'liquid_weight': results['liquid_weight'],
+        'connection_weight': results['connection_weight'],
+        'lid_thickness': results['lid_thickness'] / 1e3,
+        'heat_flux': results['heat_flux'],
+        'mantle_heat_flux': results['mantle_heat_flux'],
+        'Q_volcanic': results['Q_volcanic'],
+        'volcanic_melt_rate': results['volcanic_melt_rate'],
+        'volcanic_degassed_fraction': results['volcanic_degassed_fraction'],
+        'outgassing_rate': results['outgassing_rate'],
+        'regassing_rate': results['regassing_rate'],
+        'water_frac_mantle': results['water_frac_mantle'],
+        'pressure_ocean': results['pressure_ocean'],
+        'pressure_eruption': results['pressure_eruption'],
+        'escape_flux_H_energy_limited': results['escape_flux_H_energy_limited'],
+        'escape_flux_H_diffusion_limited': results['escape_flux_H_diffusion_limited'],
+        'mixing_ratio_cold_trap': results['mixing_ratio_cold_trap'],
+        'oxygen_loss_rate': results['oxygen_loss_rate'],
+        'viscosity_interior': results['viscosity_interior'],
+        'convective_velocity': results['convective_velocity'],
+        'ln_ferric_ratio': results['ln_ferric_ratio'],
+        # --- Added 2026-12 (sealed melt region; mass_water_solid and mass_O2_solid stay the whole reservoir) ---
+        'mass_water_sealed': results['mass_water_sealed'] / water_scale,
+        'mass_O2_sealed': results['mass_oxygen_sealed'] / water_scale,
+        'mass_sealed': results['mass_sealed'],
+        'water_frac_sealed': results['water_frac_sealed'],
+        'water_frac_deep': results['water_frac_deep'],
+        'exchange_mixing_rate': results['exchange_mixing_rate'],
+        'mantle_mixing_rate': results['mantle_mixing_rate'],
     })
 
 
@@ -287,8 +370,8 @@ def run(config_path, overrides=None, output_dir='output', save=True, plot=True, 
         results['output_paths'] += plot_run(results, str(prefix), water_scale)
 
     summary = results['summary']
-    log.info(f"Success = {success}. Liquid layer first ends at {summary['time_liquid_layer_first_end_years']:0.3e} "
-             f"yr; final PO2 = {summary['PO2_final_pa']:0.3e} Pa; water lost = "
+    log.info(f"Success = {success}. Magma ocean ends at {summary['time_magma_ocean_end_years']:0.3e} yr "
+             f"({summary['magma_ocean_returns']} returns); final PO2 = {summary['PO2_final_pa']:0.3e} Pa; water lost = "
              f"{100 * summary['water_lost_fraction_final']:0.1f}%.")
     return results
 

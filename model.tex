@@ -14,7 +14,7 @@
 \title{Coupled Thermal, Volatile, and Tidal-Orbital Evolution of Magma Ocean Planets:\\
 Technical Description of the \texttt{magma\_ocean} Model}
 \author{Technical report}
-\date{September 2026}
+\date{December 2026}
 
 \begin{document}
 \maketitle
@@ -37,7 +37,7 @@ Section~\ref{sec:overview} lists the state variables and main assumptions. Secti
 \section{Model Overview}\label{sec:overview}
 % ======================================================================================================================
 
-The planet has an iron core of radius $R_c$ and a silicate mantle of uniform density $\rho$ between $R_c$ and the surface radius $R$. It orbits a star of mass $M_h$ and radius $R_h$. The model integrates the nine state variables of Table~\ref{tab:state}. Everything else (surface temperature, melt distribution, pressures, heating rates) is a diagnostic function of the state and time.
+The planet has an iron core of radius $R_c$ and a silicate mantle of uniform density $\rho$ between $R_c$ and the surface radius $R$. It orbits a star of mass $M_h$ and radius $R_h$. The model integrates the twelve state variables of Table~\ref{tab:state}. Everything else (surface temperature, melt distribution, pressures, heating rates) is a diagnostic function of the state and time.
 
 \begin{table}[h]
 \centering
@@ -51,19 +51,22 @@ $e$ & Orbital eccentricity & -- \\
 $\Omega_h$ & Spin rate of the star & rad s$^{-1}$ \\
 $\Omega_p$ & Spin rate of the planet & rad s$^{-1}$ \\
 $\Tp$ & Mantle potential temperature & K \\
-$W_s$ & Water in the solid mantle below the melt region & kg \\
-$W_f$ & Water in the melt region, atmosphere, and surface ocean & kg \\
-$O_f$ & Excess oxygen in the melt region (as FeO$_{1.5}$) and atmosphere (as O$_2$) & kg \\
-$O_s$ & Excess oxygen locked in FeO$_{1.5}$ of the solid mantle & kg \\
+$W_d$ & Water in the deep mantle (below the melt region) & kg \\
+$W_f$ & Water in the surface-connected melt, atmosphere, and surface ocean & kg \\
+$O_f$ & Excess oxygen in the connected melt (as FeO$_{1.5}$) and atmosphere (as O$_2$) & kg \\
+$O_d$ & Excess oxygen locked in FeO$_{1.5}$ of the deep mantle & kg \\
+$D$ & Thickness of the lid (stagnant lid, or lithosphere of a mobile lid) & m \\
+$W_x$ & Water in the sealed part of the melt region (not connected to the surface) & kg \\
+$O_x$ & Excess oxygen in FeO$_{1.5}$ of the sealed part of the melt region & kg \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 The main assumptions are:
 \begin{enumerate}
-\item The whole mantle follows one adiabat set by $\Tp$, and it is vigorously mixed, so the entire mantle heats and cools together.
+\item The whole mantle below the lid follows one adiabat set by $\Tp$, and it is vigorously mixed, so the entire mantle heats and cools together.
 \item Density and gravity are uniform in the mantle, and pressure is hydrostatic.
-\item All melt communicates with the atmosphere, either directly when the surface is molten or through volcanism when melt lies beneath a thin lid. This is an upper bound on volatile exchange.
+\item Melt exchanges volatiles with the atmosphere directly only while it is connected to the surface (a magma ocean with at most a thin crust). Beneath a lid, volatiles reach the surface only through volcanism.
 \item The atmosphere and surface have negligible heat capacity compared with the mantle, so the surface temperature adjusts instantaneously to balance the interior heat flow against the outgoing radiation.
 \item Only water and oxygen are tracked. Hydrogen escapes after photolysis of water; oxygen escapes only when dragged by hydrogen.
 \item Tidal dissipation occurs in the solid-like part of the mantle and in the star. The liquid magma layer and the core do not dissipate.
@@ -117,11 +120,11 @@ The integrals are evaluated on a uniform radial grid (5~km spacing by default). 
 The sensible heat of an adiabatic mantle is $c_p \Tp \int \rho f \, \dd V$, and latent heat $L$ is absorbed as the melt mass increases. The potential temperature therefore evolves as
 \begin{equation}
 \left[ c_p M_f + L \frac{\dd M_\mathrm{melt}}{\dd \Tp} \right] \frac{\dd \Tp}{\dd t}
-= H_\mathrm{rad}(t) + \dot{E}_\mathrm{tid} - 4 \pi R^2 q,
+= H_\mathrm{rad}(t) + \dot{E}_\mathrm{tid} - 4 \pi R^2 q_m - Q_\mathrm{volc},
 \qquad M_f = 4 \pi \rho \int_0^{R - R_c} f(z) \, r^2 \, \dd z,
 \label{eq:energy}
 \end{equation}
-where $q$ is the surface heat flux (Section~\ref{sec:surface}), $\dot{E}_\mathrm{tid}$ the tidal heating of the planet (Section~\ref{sec:tides}), and $H_\mathrm{rad}$ the radiogenic heating,
+where $q_m$ is the heat flux leaving the convecting mantle (Section~\ref{sec:surface}), $Q_\mathrm{volc}$ the heat carried to the surface by erupted melt (Section~\ref{sec:degassing}), $\dot{E}_\mathrm{tid}$ the tidal heating of the planet (Section~\ref{sec:tides}), and $H_\mathrm{rad}$ the radiogenic heating,
 \begin{equation}
 H_\mathrm{rad}(t) = M_\mathrm{mantle} \sum_i C_i H_i \, e^{\lambda_i (t_\odot - t)},
 \end{equation}
@@ -142,15 +145,36 @@ The solid matrix follows an Arrhenius law weakened by melt, and the melt follows
 \end{align}
 The two are joined by blending $\log \eta$ with a hyperbolic tangent in $\phi$ centered on $\phi_c$ with half-width $w_\phi = 0.05$. Across this width the viscosity changes by more than ten orders of magnitude.
 
-\subsection{Convective Heat Flux}
+\subsection{Convective Heat Flux and the Lid}
 
-Heat leaves the mantle through a convective boundary layer. With the Rayleigh number $\mathrm{Ra} = g \alpha (\Tp - \Ts) D^3 / (\nu \kappa)$, kinematic viscosity $\nu = \eta / \rho$, and thermal diffusivity $\kappa = k / (\rho c_p)$, the flux in the hard-turbulence scaling $\mathrm{Nu} = a \, \mathrm{Ra}^{1/3}$ is
+Heat leaves the convecting mantle through its upper thermal boundary layer, crosses a conductive lid of thickness $D$, and is radiated from the surface. With kinematic viscosity $\nu = \eta / \rho$ and thermal diffusivity $\kappa = k / (\rho c_p)$, three boundary-layer laws are used:
+\begin{itemize}
+\item Liquid (magma ocean), hard turbulence $\mathrm{Nu} = a \, \mathrm{Ra}^{1/3}$: $q = c_\mathrm{liq} \Delta T^{4/3}$ with $c_\mathrm{liq} = a k (g \alpha / \nu_\mathrm{top} \kappa)^{1/3}$, independent of the layer depth. The viscosity is evaluated at $\Tp$ and the melt fraction $\phi(D)$ of the adiabat at the top of the convecting mantle.
+\item Solid, mobile lid: the same law with the interior viscosity (at the bulk melt fraction $\bar\phi$) across the whole drop $\Tp - \Ts$, $q = c_\mathrm{mob} (\Tp - \Ts)^{4/3}$, as in GOOEY.
+\item Solid, stagnant lid \citep{Solomatov2000}: $q_\mathrm{SL} = 0.53 k (R_g \Tp^2 / E_a)^{4/3} (g \alpha / \kappa \nu)^{1/3}$, with a drop $\Delta T_\mathrm{rh} = 2.4 R_g \Tp^2 / E_a$ across the mobile sublayer beneath the lid.
+\end{itemize}
+The laws are blended by the liquid-top weight
 \begin{equation}
-q = a k (\Tp - \Ts) \frac{\mathrm{Ra}^{1/3}}{D}
-= a k \left( \frac{g \alpha}{\nu \kappa} \right)^{1/3} (\Tp - \Ts)^{4/3},
-\label{eq:heatflux}
+b = \tfrac{1}{2}\left[1 + \tanh\left(\frac{\phi(D) - \phi_c}{w_\phi}\right)\right],
 \end{equation}
-which is independent of the layer thickness $D$. The viscosity is evaluated at $\Tp$ and the bulk melt fraction $\bar{\phi}$. This reproduces the earlier model in both limits: while $\bar{\phi} > \phi_c$ the flux is that of a liquid magma ocean, and once $\bar{\phi} < \phi_c$ it is that of a partially molten solid. The boundary-layer thickness is $\delta = k (\Tp - \Ts) / q$, and the characteristic convective velocity $u = D / t_\mathrm{c}$ with $t_\mathrm{c} = \delta^2 / (5.38 \kappa)$ is used for solid-state degassing (Section~\ref{sec:degassing}).
+which is about 1 while the adiabat at the base of the lid is above the rheological transition and about 0 once it is below. Heat crosses the boundary layer and the lid in series, so for an outgoing flux $q$ the temperature drop from the mantle to the surface is
+\begin{equation}
+\Tp - \Ts = b \left(\frac{q}{c_\mathrm{liq}}\right)^{3/4} + (1 - b) \Delta T_\mathrm{rh} \, [\text{stagnant lid only}] + \frac{D q}{k}.
+\label{eq:drop}
+\end{equation}
+
+The lid grows or thins by the Stefan balance between the flux conducted out of its top, $q$, and the flux delivered to its base,
+\begin{equation}
+\rho c_p \Delta T_\mathrm{rh} \frac{\dd D}{\dd t} = q - q_\mathrm{base}, \qquad
+q_\mathrm{base} = b \, c_\mathrm{liq} \Delta T_\mathrm{ex}^{4/3} + (1 - b) q_\mathrm{sol},
+\end{equation}
+where $q_\mathrm{sol}$ is the solid law and $\Delta T_\mathrm{ex}$ the amount by which the adiabat at the lid base exceeds the rheological-transition temperature there. Liquid mantle beneath a lid therefore melts it back at the rate its heat flux allows, with no tunable time scale. A thinning rate is tapered by $D / (D + 1\,\mathrm{m})$ so $D \ge 0$. The heat flux leaving the convecting mantle is
+\begin{equation}
+q_m = q - \rho c_p \Delta T_\mathrm{rh} \frac{\dd D}{\dd t},
+\end{equation}
+which conserves the energy of mantle plus lid exactly, equals $q$ without a lid, and equals the solid-regime flux under a lid. The lid's internal heat content is neglected, as in parameterized stagnant-lid models \citep[e.g.,][]{Morschhauser2011}. The lid gives the model memory: a reheated interior returns to a magma ocean only by melting its lid from below.
+
+The convective velocity, used for volcanism and regassing, is $u = 5.38 \kappa (R - R_c) / \delta^2$ for a mobile lid, with $\delta = k (q / c_\mathrm{mob})^{3/4} / q$ the boundary-layer thickness, and $u = 0.38 (\kappa / (R - R_c)) (\mathrm{Ra}_i / \theta)^{1/2}$ for a stagnant lid \citep{Solomatov2000}.
 
 \subsection{Outgoing Radiation and Surface Temperature}
 
@@ -165,11 +189,7 @@ F_\mathrm{out} = \frac{2}{\tau + 2} \sigma \left( \Ts^4 - \Teq^4 \right),
 \end{equation}
 where $A$ is the Bond albedo and $L_\star(t)$ the bolometric luminosity of the star from an evolutionary track \citep{Baraffe2015}. Pre-main-sequence M dwarfs are one to two orders of magnitude brighter than on the main sequence, so $\Teq$ is initially much higher than today's value.
 
-Under assumption~4, the surface temperature is the root of
-\begin{equation}
-q(\Tp, \Ts) = F_\mathrm{out}(\Ts), \qquad \Teq \le \Ts \le \Tp.
-\end{equation}
-The difference $q - F_\mathrm{out}$ is positive at $\Teq$ and negative at $\Tp$, so a root always exists. Condensation can make $F_\mathrm{out}$ non-monotonic, and up to three roots can then exist, as in the runaway greenhouse. We take the hottest root, bracketed on a logarithmic grid in $\Tp - \Ts$ and refined with Brent's method. A planet cooling from a molten state thus stays on the hot branch until that branch disappears, the hysteresis that a surface with a small heat capacity would follow; at that point $\Ts$ drops to the next branch. This replaces a surface temperature ODE whose heat capacity (the full magma ocean column) double counted the mantle's thermal inertia.
+Under assumption~4, the surface temperature is the root of Eq.~(\ref{eq:drop}) with $q = F_\mathrm{out}(\Ts)$, $\Teq \le \Ts \le \Tp$. The total pressure in $\tau$ includes a background gas $P_\mathrm{bg}$ (N$_2$, zero by default). The residual changes sign between $\Teq$ and $\Tp$, so a root exists whenever the drop at $q = 0$ is below $\Tp - \Teq$; otherwise $\Ts = \Teq$. Condensation can make $F_\mathrm{out}$ non-monotonic, and up to three roots can then exist, as in the runaway greenhouse. We take the hottest root, bracketed on a logarithmic grid in $\Tp - \Ts$ and refined with Brent's method. A planet cooling from a molten state thus stays on the hot branch until that branch disappears, the hysteresis that a surface with a small heat capacity would follow; at that point $\Ts$ drops to the next branch. This replaces a surface temperature ODE whose heat capacity (the full magma ocean column) double counted the mantle's thermal inertia.
 
 % ======================================================================================================================
 \section{Volatiles}\label{sec:volatiles}
@@ -177,27 +197,47 @@ The difference $q - F_\mathrm{out}$ is positive at $\Teq$ and negative at $\Tp$,
 
 \subsection{Water in the Melt, Atmosphere, and Surface Ocean}
 
-Water dissolves in the melt following a power-law solubility, $X = s P_{\mathrm{H_2O}}^{\,n}$, where $X$ is the mass fraction of water in the melt \citep{Schaefer2016}. Crystals in the melt-bearing region hold $D X$ with partition coefficient $D$. If none of the water condensed, the fluid inventory would satisfy
+Only the part of the melt-bearing region connected to the surface exchanges water with the atmosphere. Its share is
 \begin{equation}
-W_f = X \left[ M_\mathrm{melt} + D (M_\mathrm{mr} - M_\mathrm{melt}) \right] + \frac{4 \pi R^2}{g} P_{\mathrm{H_2O}},
+w = b \, e^{-D / D_c},
+\end{equation}
+with $D_c = 1$~km: a magma ocean ($b \approx 1$) is connected through a thin crust, and the connection closes as a lid grows or the top freezes. Water dissolves in the melt following a power-law solubility, $X = s P_{\mathrm{H_2O}}^{\,n}$, where $X$ is the mass fraction of water in the melt \citep{Schaefer2016}. Crystals hold $D_\mathrm{H_2O} X$ with partition coefficient $D_\mathrm{H_2O}$. If none of the water condensed, the fluid inventory would satisfy
+\begin{equation}
+W_f = w X \left[ M_\mathrm{melt} + D_\mathrm{H_2O} (M_\mathrm{mr} - M_\mathrm{melt}) \right] + \frac{4 \pi R^2}{g} P_{\mathrm{H_2O}},
 \end{equation}
 which we solve for $X$ with Newton's method. Below the critical temperature of water, the vapor pressure cannot exceed saturation, $p_\mathrm{sat}(\Ts) = 10^{A_v - B_v / \Ts}$~bar. The cap is blended in with a hyperbolic tangent of 20~K half-width around 647~K. When the cap is active, the undissolved water is split between vapor at the capped pressure and a surface ocean. The melt stays in equilibrium with the total water load, vapor plus ocean, so $X$ is unchanged by condensation.
 
-\subsection{Exchange at the Base of the Melt Region}
+\subsection{Exchange Between the Connected Melt, the Sealed Melt, and the Deep Mantle}
 
-As the mantle cools, the solidus crossing rises and material leaves the melt-bearing region at the rate
+The melt region $M_\mathrm{mr}$ (above the solidus crossing) has a connected part $M_c = w M_\mathrm{mr}$, which belongs to the fluid reservoir, and a sealed part $M_x = (1 - w) M_\mathrm{mr}$, cut off from the surface by a frozen top or a lid. The deep mantle, $M_d = M_\mathrm{mantle} - M_\mathrm{mr}$, lies below. The mantle reservoir of the volcanism and rheology laws is the sealed part plus the deep mantle, with mean water content $x_s = (W_x + W_d) / (M_x + M_d)$.
+
+\emph{Freezing front.} As the solidus crossing moves, each part gains or loses its share ($w \dot M_\mathrm{mr}$ and $(1 - w) \dot M_\mathrm{mr}$) to the deep mantle. Material frozen out of the connected part is crystals and carries $D_\mathrm{H_2O} X$ of water and its FeO$_{1.5}$; material leaving the sealed part keeps the sealed concentrations $W_x / M_x$ and $O_x / M_x$; material joining either part brings the deep concentrations. The upwinded concentrations are blended with a hyperbolic tangent below a tenth of the secular rate $M_\mathrm{mr} / t$; the front moves with $\Tp$, a slow variable.
+
+\emph{Connection.} When $w$ changes, mass $\dot m = M_\mathrm{mr} \dot w$ moves between the connected and sealed parts, where $\dot w$ includes the change with lid thickness. Sealed melt keeps its water and oxygen and returns them when it reconnects. Both parts also mix by convection at the mass rate $G_\mathrm{mix} = w (1 - w) M_\mathrm{mr} u / h$, with $u$ the convective velocity and $h$ the depth of the melt region ($h / u$ is its overturn time). The gross flows are $G + \dot m / 2$ into and $G - \dot m / 2$ out of the connected part, with $G = (G_\mathrm{mix}^2 + \dot m^2 / 4)^{1/2} \ge |\dot m| / 2$, so the transfer from the connected to the sealed part is
 \begin{equation}
-\dot{M}_\mathrm{sol} = 4 \pi \rho r_s^2 \frac{\dd r_s}{\dd \Tp} \frac{\dd \Tp}{\dd t}.
+F = G (c_c - c_x) - \tfrac{1}{2} \dot m (c_c + c_x),
 \end{equation}
-At the solidus the melt fraction is zero, so this material is entirely crystals. It carries water $D X \dot{M}_\mathrm{sol}$ and the excess oxygen of its FeO$_{1.5}$ into the solid mantle. When $\dot{M}_\mathrm{sol} < 0$ (remelting), the solid mantle returns water and oxygen to the melt at its mean concentrations, $W_s / M_\mathrm{s}$ and $O_s / M_\mathrm{s}$, where $M_\mathrm{s} = M_\mathrm{mantle} - M_\mathrm{mr}$.
+for water with $c_c = X [M_\mathrm{melt} + D_\mathrm{H_2O}(M_\mathrm{mr} - M_\mathrm{melt})] / M_\mathrm{mr}$ (the region's mean content) and for oxygen with the FeO$_{1.5}$ oxygen of the connected melt. $F$ is smooth in $\dot m$ and becomes exact upwinding when $|\dot m| \gg G_\mathrm{mix}$. An earlier version lumped sealed melt into the whole mantle. Reconnecting melt then came back with the mantle's mean oxygen, thousands of times lower than that of the connected melt, so every small change of a lid in balance pumped oxygen and water into the mantle, and the exchange reversed within a fraction of a millimeter of lid thickness. The implicit solver could not converge on that (TRAPPIST-1e with tides).
 
-\subsection{Solid-State Degassing}\label{sec:degassing}
+\emph{Sealed and deep.} The sealed part and the deep mantle mix by mantle convection at $G_\mathrm{deep} = M_x M_d u / (M_\mathrm{mantle} L)$, with $L = R - R_c$ ($L / u$ is the mantle overturn time): the transfer is $G_\mathrm{deep}(c_x - c_d)$. Volcanic degassing (below) takes its water from the sealed and deep parts in proportion to the water each holds, and regassed water enters the deep mantle.
 
-Convection also carries solid mantle through the near-surface melting zone, where it partially melts and releases water. For a conductive lid of thickness $\delta$ above the adiabat, we compute the melt fraction in the upper 300~km and the water concentration of that melt by batch melting, $X_\mathrm{m} = x_s / [D + \phi (1 - D)]$ with $x_s = W_s / M_\mathrm{s}$. The degassing rate is
+Initially the water is split by equilibrium partitioning: the mantle reservoir holds $D_\mathrm{H_2O} X$, with $X$ in equilibrium with the atmosphere, and the sealed and deep parts share it by mass.
+
+\subsection{Volcanism}\label{sec:degassing}
+
+Beneath a lid, water reaches the surface by volcanism \citep[after][]{Morschhauser2011,Kite2009}. The melt zone is the part of the adiabat above the solidus between the lid base (the surface for a mobile lid) and the shallower of the solidus crossing and the depth of 10~GPa, below which melt is no longer extracted. Convection renews the zone once per overturn, so mantle is processed at $\dot M_\mathrm{proc} = M_\mathrm{zone} u / (R - R_c)$ and melt is made at $\dot M_\mathrm{melt} = \bar\phi_\mathrm{zone} \dot M_\mathrm{proc}$. Water enters the melt by batch melting, $X_\mathrm{m} = x_s / [D_\mathrm{H_2O} + \bar\phi_\mathrm{zone} (1 - D_\mathrm{H_2O})]$ with $x_s = (W_x + W_d) / (M_x + M_d)$. A fraction $f_\mathrm{ext} = 0.15$ of the melt erupts, and the water above its solubility at the vent pressure is released:
 \begin{equation}
-\dot{W}_\mathrm{degas} = 4 \pi R^2 \rho u \, \langle \phi \rangle \langle X_\mathrm{m} \rangle,
+\dot W_\mathrm{degas} = (1 - w) f_\mathrm{ext} \dot M_\mathrm{melt} X_\mathrm{m} \max\left(0, 1 - \frac{s P_\mathrm{vent}^{\,n}}{X_\mathrm{m}}\right),
 \end{equation}
-where the angle brackets denote volume averages over the melting zones. Only melt below the liquid layer (deeper than $R - r_c$) counts: melt in the liquid layer is already in equilibrium with the atmosphere through the solubility law, and counting it here would degas the magma ocean twice. The rate is further weighted by the fraction of the 300~km window that lies below the liquid layer, so that solid-state degassing switches on continuously as the liquid layer thins and equals the unweighted rate once it is gone. Beneath a deep magma ocean the solid cumulates therefore keep their water, as in GOOEY. The convective quantities $\delta$ and $u$ use the solid-like layer's melt fraction $\phi_\mathrm{sl}$. The rate is linear in $W_s$, so the solid mantle's water decays smoothly toward zero.
+where $P_\mathrm{vent}$ is the vapor, O$_2$, background, and ocean-column pressure. A deep global ocean can therefore stop water degassing. The erupted melt carries $Q_\mathrm{volc} = (1 - w) f_\mathrm{ext} \dot M_\mathrm{melt} [L + c_p (\Tp - \Ts)]$ out of the mantle. The intrusive melt stays in the mantle reservoir.
+
+\subsection{Regassing}
+
+With a mobile lid, hydrated oceanic crust returns water to the mantle at subduction zones \citep[after][]{Cowan2014}:
+\begin{equation}
+\dot W_\mathrm{regas} = (1 - w) \rho_c x_h \chi \, d_h \, u L_\mathrm{ridge}, \qquad d_h = d_{h,\max} \frac{P_\mathrm{oc}}{P_\mathrm{oc} + P_{1/2}},
+\end{equation}
+with ridge length $L_\mathrm{ridge} = 1.5 \times 2 \pi R$, crust density $\rho_c$, hydrated water fraction $x_h$, efficiency $\chi$, and a hydrated depth that grows with the ocean pressure $P_\mathrm{oc}$, so there is no regassing without an ocean. There is no regassing with a stagnant lid.
 
 \subsection{Oxygen and Iron Redox}
 
@@ -206,7 +246,11 @@ Hydrogen escape leaves behind oxygen, which either stays in the atmosphere as O$
 \ln \frac{X_{\mathrm{Fe_2O_3}}}{X_{\mathrm{FeO}}} = a \ln f_{\mathrm{O_2}} + \frac{b}{T} + c + \sum_i d_i X_i
 + e \left[ 1 - \frac{T_0}{T} - \ln \frac{T}{T_0} \right] + f \frac{P}{T} + g \frac{(T - T_0) P}{T} + h \frac{P^2}{T},
 \end{equation}
-with the published coefficients and a bulk silicate Earth composition. We take $T = \Tp$ and $P = P_{\mathrm{H_2O}}$. Setting $f_{\mathrm{O_2}} = P_{\mathrm{O_2}}$ and conserving the fluid oxygen, $O_f = \tfrac{1}{2} \mu_\mathrm{O} n_{\mathrm{FeO_{1.5}}} + 4 \pi R^2 P_{\mathrm{O_2}} / g$, gives the partition of $O_f$ between the melt-bearing region and the atmosphere. We solve it by fixed-point iteration when oxygen is scarce relative to iron and by bisection otherwise.
+with the published coefficients and a bulk silicate Earth composition, $f_{\mathrm{O_2}}$ in bar, and $P$ in Pa. We take $T = \Tp$ (under a steam atmosphere the magma ocean's thermal boundary layer is about a kelvin thick) and $P = P_{\mathrm{H_2O}}$. With $R = X_{\mathrm{Fe_2O_3}} / X_\mathrm{FeO}$ and $n_\mathrm{Fe}$ moles of iron in the connected melt, the excess oxygen in FeO$_{1.5}$ is $\mu_\mathrm{O} n_\mathrm{Fe} R / (1 + 2R)$. Setting $f_{\mathrm{O_2}} = P_{\mathrm{O_2}}$ and conserving the fluid oxygen gives
+\begin{equation}
+O_f = \frac{4 \pi R^2}{g} P_{\mathrm{O_2}} + \mu_\mathrm{O} n_\mathrm{Fe} \frac{R(P_{\mathrm{O_2}})}{1 + 2 R(P_{\mathrm{O_2}})}.
+\end{equation}
+Both terms increase with $P_{\mathrm{O_2}}$, so there is a single root. We solve for $\ln P_{\mathrm{O_2}}$ with Newton's method inside a bracket; no step forms a small difference of large numbers, so $P_{\mathrm{O_2}}$ is smooth in $O_f$ however reduced the melt. This replaces the earlier two-branch solver, which mixed bar and Pa and used FeO$_{1.5}$/FeO for Fe$_2$O$_3$/FeO.
 
 % ======================================================================================================================
 \section{Atmospheric Escape}\label{sec:escape}
@@ -216,16 +260,19 @@ The XUV luminosity is a fraction $f_\mathrm{XUV}$ of $L_\star(t)$. It is saturat
 \begin{equation}
 \Phi_\mathrm{EL} = \frac{\epsilon F_\mathrm{XUV} / 4}{G M_p / R}, \qquad F_\mathrm{XUV} = \frac{f_\mathrm{XUV} L_\star}{4 \pi a^2},
 \end{equation}
-with heating efficiency $\epsilon$. We treat the upper atmosphere as a mixture of H and O from dissociated water (mole fractions $x_\mathrm{H} = 2/3$, $x_\mathrm{O} = 1/3$). Hydrogen drags oxygen along once its flux exceeds the critical value set by the crossover mass \citep{Hunten1987,Luger2015}. With the binary diffusion coefficient $b = b_0 T_\mathrm{esc}^{0.75}$, the crossover mass is
+with heating efficiency $\epsilon$. We treat the upper atmosphere as a mixture of H and O from dissociated water (mole fractions $x_\mathrm{H} = 2/3$, $x_\mathrm{O} = 1/3$, ratio $r = x_\mathrm{O} / x_\mathrm{H}$). Hydrogen drags oxygen along once its number flux exceeds
 \begin{equation}
-\mu_c = \mu_\mathrm{O} + \frac{\mu_{c,0} - \mu_\mathrm{O}}{1 + x_\mathrm{O} \mu_\mathrm{O} / (x_\mathrm{H} \mu_\mathrm{H})},
-\qquad \mu_{c,0} = \mu_\mathrm{H} + \frac{k_B T_\mathrm{esc} \Phi_{\mathrm{H},0}}{b g x_\mathrm{H} m_p},
+\Phi_\mathrm{crit} = \frac{b \, g \, x_\mathrm{H} (m_\mathrm{O} - m_\mathrm{H})}{k_B T_\mathrm{esc}},
 \end{equation}
-where $\Phi_{\mathrm{H},0}$ is the energy-limited H number flux and $T_\mathrm{esc} = \Teq$. The H flux is $\Phi_\mathrm{H} = \Phi_{\mathrm{H},0} \mu_c / \mu_{c,0}$, and when $\Phi_\mathrm{H} \ge b g x_\mathrm{H} m_p (\mu_\mathrm{O} - \mu_\mathrm{H}) / (k_B T_\mathrm{esc})$ the oxygen flux is
+with the binary diffusion coefficient $b = b_0 T_\mathrm{esc}^{0.75}$ and $T_\mathrm{esc} = \Teq$ \citep{Hunten1987}. With $\Phi_\mathrm{ref} = \Phi_\mathrm{EL} / m_\mathrm{H}$, the energy-limited fluxes are $\Phi_\mathrm{H} = \Phi_\mathrm{ref}$ below the crossover and
 \begin{equation}
-\Phi_\mathrm{O} = \frac{x_\mathrm{O}}{x_\mathrm{H}} \Phi_\mathrm{H} \frac{\mu_c - \mu_\mathrm{O}}{\mu_c - \mu_\mathrm{H}}.
+\Phi_\mathrm{H} = \frac{m_\mathrm{H} \Phi_\mathrm{ref} + m_\mathrm{O} r \Phi_\mathrm{crit}}{m_\mathrm{H} + m_\mathrm{O} r}, \qquad \Phi_\mathrm{O} = r (\Phi_\mathrm{H} - \Phi_\mathrm{crit})
 \end{equation}
-Escape cannot remove more water than the planet holds, so both fluxes are multiplied by $W_f / (|W_f| + W_t)$, where $W_t = 4 \pi R^2 P_t / g$ is the water column of $P_t = 1$~Pa. This factor is essentially 1 for any real inventory. It vanishes linearly as the water runs out, and because it is odd it also restores a small integrator overshoot below zero. Each kilogram of hydrogen lost removes $\mu_{\mathrm{H_2O}} / (2 \mu_\mathrm{H})$ kilograms of water and adds $\mu_\mathrm{O} / (2 \mu_\mathrm{H})$ kilograms of oxygen to $O_f$. Escaping oxygen is removed from $O_f$. An optional mode raises the XUV absorption radius with the surface temperature and sets $T_\mathrm{esc} = \max(\Teq, 0.15 \Ts)$.
+above it, which spends exactly the available energy on both species. The earlier form let the H flux exceed the energy limit below the crossover.
+
+Water reaches the escaping region through a cold trap at the skin temperature $2^{-1/4} \Teq$. The water partial pressure there is $p_w = \min(P_{\mathrm{H_2O}}, p_\mathrm{sat}(2^{-1/4} \Teq))$, and its mixing ratio among the non-condensable gases ($P_\mathrm{nc} = P_{\mathrm{O_2}} + P_\mathrm{bg}$) is $f = p_w / (p_w + x_\mathrm{nc} P_\mathrm{nc})$ with $x_\mathrm{nc} = P_\mathrm{nc} / (P_\mathrm{nc} + P_{\mathrm{H_2O}})$. The diffusion-limited flux is $\Phi_\mathrm{DL} = 2 f \, b \, \bar m g / (k_B T_\mathrm{esc})$. The hydrogen flux is the soft minimum $(\Phi_\mathrm{H,EL}^{-4} + \Phi_\mathrm{DL}^{-4})^{-1/4}$, and the oxygen flux is $r \max(\Phi_\mathrm{H} - \Phi_\mathrm{crit}, 0)$.
+
+Escape draws only on the surface water (vapor and ocean), not on water dissolved in the melt. Both fluxes are multiplied by $S / (|S| + W_t)$, where $S$ is the surface water and $W_t = 4 \pi R^2 P_t / g$ the water column of $P_t = 1$~Pa. This factor is essentially 1 for any real inventory. It vanishes linearly as the water runs out. A deficit of fluid water (an integrator overshoot, $W_f < 0$) is continued oddly through zero: the connected melt holds $X = W_f / (M_\mathrm{melt} + D_\mathrm{H_2O} M_\mathrm{crystals})$, the atmosphere holds no vapor, and escape runs in reverse with the flux and surface inventory of the mirror inventory $|W_f|$. The deficit is then repaid at the rate a surplus would drain. With $W_f$ clamped at zero instead, the right-hand side was flat below zero, and after a fast drain the solver carried $W_f$ to $-10^{-4}$ oceans. Each kilogram of hydrogen lost removes $\mu_{\mathrm{H_2O}} / (2 \mu_\mathrm{H})$ kilograms of water and adds $\mu_\mathrm{O} / (2 \mu_\mathrm{H})$ kilograms of oxygen to $O_f$. Escaping oxygen is removed from $O_f$. An optional mode raises the XUV absorption radius with the surface temperature and sets $T_\mathrm{esc} = \max(\Teq, 0.15 \Ts)$.
 
 % ======================================================================================================================
 \section{Tides and Orbital-Rotational Evolution}\label{sec:tides}
@@ -289,17 +336,17 @@ which the implementation satisfies to machine precision. All of the planet's tid
 \section{Numerical Implementation}\label{sec:numerics}
 % ======================================================================================================================
 
-Each state variable is divided by a characteristic scale: the initial semi-major axis, $10^{-5}$~rad~s$^{-1}$ for spin rates, $10^3$~K for temperature, and the initial water inventory for all volatile reservoirs. Time is measured in Myr. The system is stiff: despinning takes kiloyears, circularization millions to billions of years, and the surface temperature and volatile equilibria are solved algebraically at every evaluation. We therefore integrate with an implicit method (BDF in SciPy) and relative tolerances of $10^{-5}$ or smaller. The stiffest part is the spin of a planet held near synchronous rotation, which relaxes on a timescale of about a day while the torque saturates within a relative spin offset of about $10^{-5}$. LSODA occasionally failed to converge there. The absolute tolerance on $W_f$ is set to a tenth of the escape taper width $W_t$. With a coarser tolerance the solver cannot resolve the taper once the water is gone and repeatedly steps across it. A run to 1~Gyr takes a few hundred to a thousand steps. Each evaluation of the right-hand side solves the planet's structure and its Love numbers at every tidal frequency (about 20~ms), so a run with tides takes about a minute, against a few seconds with the homogeneous approximation.
+Each state variable is divided by a characteristic scale: the initial semi-major axis, $10^{-5}$~rad~s$^{-1}$ for spin rates, $10^3$~K for temperature, the initial water inventory for all volatile reservoirs, and 100~km for the lid. Time is measured in Myr. The system is stiff: despinning takes kiloyears, circularization millions to billions of years, and the surface temperature and volatile equilibria are solved algebraically at every evaluation. We therefore integrate with an implicit method (BDF in SciPy) and relative tolerances of $10^{-5}$ or smaller. The stiffest part is the spin of a planet held near synchronous rotation, which relaxes on a timescale of about a day while the torque saturates within a relative spin offset of about $10^{-5}$. LSODA occasionally failed to converge there. The absolute tolerance on $W_f$ is set to a tenth of the escape taper width $W_t$. With a coarser tolerance the solver cannot resolve the taper once the water is gone and repeatedly steps across it. The tolerance on $O_f$ corresponds to 1~Pa of O$_2$, and the lid has a fixed absolute tolerance of 1~mm (about 0.25~K of temperature drop even at 1000~W~m$^{-2}$); finer control of an eroding lid would need steps below the floating-point spacing of time at Gyr ages. The exchange between the connected and sealed melt has no switch (Section~\ref{sec:volatiles}); a sharp upwind switch there sat on the steady state of a tidal thermostat and stalled Newton's method in the implicit solver. A run to 8~Gyr takes a few hundred steps without tides; with tides, every return to a magma ocean (Section~\ref{sec:limitations}) adds several hundred. The output holds every accepted step plus 20 log-spaced times per decade read from the solver's dense output. Summary times are interpolated in log time between output points, and the outgassing rate is built from right-hand-side terms (the derivative of the surface water along the solution, plus escape and regassing) rather than by differencing the output. Each evaluation of the right-hand side solves the planet's structure and its Love numbers at every tidal frequency (about 20~ms), so a run with tides takes about a minute, against a few seconds with the homogeneous approximation.
 
 The earlier versions switched among magma ocean, wet solid, and dry solid equations at terminal events. The rates jumped at every switch, and the partially molten regime between them was misclassified. In the present model a single right-hand side covers the whole evolution, and every term is a continuous function of the state. This continuity is checked by automated tests, along with energy and angular momentum conservation of the tidal module, closure of the water budget, and the flux balance at the surface.
 
-Initially the water inventory $W_0$ is spread uniformly through the mantle. The share in the melt-bearing region forms $W_f$ and the rest forms $W_s$. Excess oxygen is distributed the same way, following the initial Fe$^{3+}$/Fe$_\mathrm{tot}$ ratio.
+Initially the water inventory $W_0$ is split by equilibrium partitioning: the mantle reservoir holds $D_\mathrm{H_2O} X$ and the connected melt and atmosphere hold the rest, with $X$ from the solubility law. Excess oxygen is distributed uniformly, following the initial Fe$^{3+}$/Fe$_\mathrm{tot}$ ratio. The lid starts at zero thickness.
 
 % ======================================================================================================================
 \section{Example: A TRAPPIST-1e Analog}\label{sec:example}
 % ======================================================================================================================
 
-Table~\ref{tab:params} lists the main parameters of a TRAPPIST-1e analog. The planet starts at $\Tp = 3000$~K with one Earth ocean of water, around a 0.09~$M_\odot$ star on its \citet{Baraffe2015} track. We integrate to 1~Gyr with the high-XUV prescription, with and without tides, for initial eccentricities of 0 to 0.3 and initial spin rates of 1, 3, and 10 times the mean motion.
+\emph{The results in this section were computed before the December 2026 rework (lid, volcanism, escape, and redox changes) and will be replaced.} Table~\ref{tab:params} lists the main parameters of a TRAPPIST-1e analog. The planet starts at $\Tp = 3000$~K with one Earth ocean of water, around a 0.09~$M_\odot$ star on its \citet{Baraffe2015} track. We integrate to 1~Gyr with the high-XUV prescription, with and without tides, for initial eccentricities of 0 to 0.3 and initial spin rates of 1, 3, and 10 times the mean motion.
 
 \begin{table}[h]
 \centering
@@ -379,10 +426,12 @@ $e_0 = 0.3$ & $8.1 \times 10^3$ & $8.1 \times 10^5$ & $3.0 \times 10^8$ & $6.4 \
 \item The rheological transition is a steep function of melt fraction, so the tidal thermostat sits where the viscosity and rigidity parameterizations place it. The width $w_\phi$ and critical crystal fraction $\chi_c$ directly set the equilibrium melt fraction.
 \item The magma layer is an equilibrium (static) ocean. Its tidal flow, resonances, and viscous dissipation are neglected, although they can be significant in some regimes. The load it places on the solid, and therefore the solid's heating, depends on the assumed density contrast $\Delta\rho / \rho$, which in reality varies with depth and crystal content. The 1~km cutoff for thin layers is a numerical choice, not a result.
 \item The self-compressed structure is used only for the tidal response and the planet's moment of inertia; the thermal model keeps a uniform mantle density. The solid layer has one rigidity and one viscosity, and the creep law has no pressure dependence.
-\item All melt is assumed to exchange volatiles with the atmosphere, which is an upper bound on outgassing from subsurface melt.
+\item A single mantle temperature means that when a reheated interior melts its lid from below, the whole mantle's heat leaves through the newly exposed liquid top. With strong tidal heating under a stagnant lid this produces repeated lid overturns, each a brief magma ocean. There is no heat-pipe path (melt generated by tidal heat and erupted), which would carry part of that heat out without reheating the mantle.
+\item The connection of melt to the surface ($w = b \, e^{-D/D_c}$), the extrusive fraction, and the regassing parameters are simple closures. The solidus and viscosity do not depend on the mantle's water content.
+\item There are no oxygen sinks after the magma ocean (crustal oxidation, reduced volcanic gases), so O$_2$ left by escape accumulates.
 \item Instellation is not averaged over eccentric orbits, and obliquity is set to zero by default.
 \item The atmosphere is gray and contains only water and oxygen. Where its surface temperature balance has several roots, the hottest is taken, which is a choice rather than a result.
-\item Escape is energy-limited with diffusion-limited drag of oxygen. There is no loss driven by the outflow of the thick steam atmosphere itself, and no photochemistry.
+\item Escape is energy-limited with diffusion-limited drag of oxygen, capped by diffusion through a cold trap. The escaping mixture is fixed at the H:O ratio of water. There is no loss driven by the outflow of the thick steam atmosphere itself, and no photochemistry.
 \end{itemize}
 
 \begin{thebibliography}{}
@@ -397,6 +446,8 @@ $e_0 = 0.3$ & $8.1 \times 10^3$ & $8.1 \times 10^5$ & $3.0 \times 10^8$ & $6.4 \
 
 \bibitem[{Bou\'e \& Efroimsky(2019)}]{Boue2019} Bou\'e, G., \& Efroimsky, M. 2019, Celest. Mech. Dyn. Astron., 131, 30
 
+\bibitem[{Cowan \& Abbot(2014)}]{Cowan2014} Cowan, N. B., \& Abbot, D. S. 2014, ApJ, 781, 27
+
 \bibitem[{Efroimsky(2012)}]{Efroimsky2012} Efroimsky, M. 2012, ApJ, 746, 150
 
 \bibitem[{Hamano et al.(2013)}]{Hamano2013} Hamano, K., Abe, Y., \& Genda, H. 2013, Nature, 497, 607
@@ -407,6 +458,8 @@ $e_0 = 0.3$ & $8.1 \times 10^3$ & $8.1 \times 10^5$ & $3.0 \times 10^8$ & $6.4 \
 
 \bibitem[{Kaula(1964)}]{Kaula1964} Kaula, W. M. 1964, Rev. Geophys., 2, 661
 
+\bibitem[{Kite et al.(2009)}]{Kite2009} Kite, E. S., Manga, M., \& Gaidos, E. 2009, ApJ, 700, 1732
+
 \bibitem[{Kress \& Carmichael(1991)}]{Kress1991} Kress, V. C., \& Carmichael, I. S. E. 1991, Contrib. Mineral. Petrol., 108, 82
 
 \bibitem[{Lebrun et al.(2013)}]{Lebrun2013} Lebrun, T., Massol, H., Chassefi\`ere, E., et al. 2013, J. Geophys. Res. Planets, 118, 1155
@@ -414,6 +467,8 @@ $e_0 = 0.3$ & $8.1 \times 10^3$ & $8.1 \times 10^5$ & $3.0 \times 10^8$ & $6.4 \
 \bibitem[{Luger \& Barnes(2015)}]{Luger2015} Luger, R., \& Barnes, R. 2015, Astrobiology, 15, 119
 
 \bibitem[{Moore(2003)}]{Moore2003} Moore, W. B. 2003, J. Geophys. Res., 108, 5096
+
+\bibitem[{Morschhauser et al.(2011)}]{Morschhauser2011} Morschhauser, A., Grott, M., \& Breuer, D. 2011, Icarus, 212, 541
 
 \bibitem[{Renaud et al.(2021)}]{Renaud2021} Renaud, J. P., Henning, W. G., Saxena, P., et al. 2021, PSJ, 2, 4
 
@@ -424,6 +479,8 @@ $e_0 = 0.3$ & $8.1 \times 10^3$ & $8.1 \times 10^5$ & $3.0 \times 10^8$ & $6.4 \
 \bibitem[{Saito(1974)}]{Saito1974} Saito, M. 1974, J. Phys. Earth, 22, 123
 
 \bibitem[{Schaefer et al.(2016)}]{Schaefer2016} Schaefer, L., Wordsworth, R. D., Berta-Thompson, Z., \& Sasselov, D. 2016, ApJ, 829, 63
+
+\bibitem[{Solomatov \& Moresi(2000)}]{Solomatov2000} Solomatov, V. S., \& Moresi, L.-N. 2000, J. Geophys. Res., 105, 21795
 
 \bibitem[{Takeuchi \& Saito(1972)}]{Takeuchi1972} Takeuchi, H., \& Saito, M. 1972, in Methods in Computational Physics, Vol. 11, ed. B. A. Bolt (New York: Academic Press), 217
 

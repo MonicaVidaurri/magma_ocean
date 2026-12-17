@@ -25,7 +25,8 @@ def get_flux(
     pressure_h2o_pa : float
         Surface atmospheric pressure of h2o in Pascals.
     pressure_o2_pa : float
-        Surface atmospheric pressure of o2 in Pascals.
+        Surface atmospheric pressure of o2 in Pascals. The background gas pressure comes from
+        ``planet.atmosphere.background_pressure``.
     radius_planet : float
         Radius of the planet in meters.
     gravity : float
@@ -51,7 +52,9 @@ def get_flux(
     pressure_reference_pa  = c['pressure_ref']         # p0 (Pa) - 1 bar reference pressure
 
     # --- Atmospheric Mass & Optical Depth ---
-    total_pressure_pa = pressure_h2o_pa + pressure_o2_pa
+    # A non-absorbing background gas (e.g., N2) adds to the column and to pressure broadening.
+    pressure_background_pa = atm['background_pressure']
+    total_pressure_pa = pressure_h2o_pa + pressure_o2_pa + pressure_background_pa
 
     # If atmosphere is totally stripped, radiate freely
     if total_pressure_pa <= 1e-5:

@@ -22,10 +22,13 @@ class StateScaler:
             1e-5,        # 2: Star Spin Rate [rad/s]
             1e-5,        # 3: Planet Spin Rate [rad/s]
             1000.0,      # 4: Mantle Temp [K]
-            M_ocean,     # 5: Mass Water (Solid) [kg]
+            M_ocean,     # 5: Mass Water (Deep mantle) [kg]
             M_ocean,     # 6: Mass Water (Fluid: melt + atmosphere + ocean) [kg]
             M_ocean,     # 7: Mass Oxygen (Fluid) [kg]
-            M_ocean,     # 8: Mass Oxygen (Solid) [kg]
+            M_ocean,     # 8: Mass Oxygen (Deep mantle) [kg]
+            1.0e5,       # 9: Stagnant lid thickness [m]
+            M_ocean,     # 10: Mass Water (Sealed melt region) [kg]
+            M_ocean,     # 11: Mass Oxygen (Sealed melt region) [kg]
         ], dtype=np.float64)
 
     def wrap_ode(self, physics_ode):

@@ -23,7 +23,11 @@ Example cases (TRAPPIST-1e with tides) are in examples/:
     python run_model.py examples/trappist1e_fixed_ecc.toml --output-dir output/examples
 
 Just-formed planets (hot start, 1-day spin): examples/proxima_b.toml, trappist1c.toml, trappist1d.toml,
-l98-59c.toml. Each run also saves its three figures in --output-dir (skip with --no-plot).
+l98-59c.toml, and gj1132b.toml (for comparison with Schaefer et al. 2016). erf.toml is the Earth check (mobile lid,
+0.79 bar N2). Each run also saves its figures in --output-dir (skip with --no-plot).
+
+Tectonics: planet.convection.tectonic_mode = "stagnant_lid" (default) or "mobile_lid" (regassing only with a mobile
+lid).
 
 Or from Python:
 
@@ -34,8 +38,9 @@ Or from Python:
 Each run writes, into --output-dir (default: output/):
   <label>_output.txt    tab-delimited time series (column names match the older output, new columns appended)
   <label>_summary.json  scalar metrics (magma ocean lifetime, water-loss times, final PO2, ...)
-  <label>_*.png         orbit (a, e, spin), outgassing (rate, melt, pressure), and heating (tidal,
-                        radiogenic, viscosity, shear modulus) figures
+  <label>_*.png         orbit (a, e, spin), outgassing (water fluxes, liquid-top weight, pressure), heating
+                        (tidal, radiogenic, viscosity, shear modulus), and interior (temperatures, heat flux,
+                        lid thickness, mantle water) figures
 
 Tides on vs off parameter sweeps (edit the SWEEP dictionary at the top of auto_run.py):
 
@@ -49,9 +54,10 @@ Tests:
 
 The XUV model (high/low) is set with planet.atmosphere.escape.xuv_model in the TOML files. The stellar luminosity
 track is set with star.stellar_track_file. Instructions for making your own stellar data file are in
-HOW_TO-make_stellardata.txt. The model currently contains stellar data for the Sun, TRAPPIST-1, and Proxima Centauri.
+HOW_TO-make_stellardata.txt. The model currently contains stellar data for the Sun, TRAPPIST-1, Proxima Centauri,
+L 98-59, and GJ 1132.
 
-The physics is described in model.tex. What changed in the 2026-09 rework is summarized in changes.md.
+The physics is described in model.tex. What changed in each rework is summarized in changes.md.
 
 --------------------------------------------------------------------------
 Howdy!!

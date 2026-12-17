@@ -20,6 +20,9 @@ MeltState = namedtuple('MeltState', (
     'melt_fraction_melt_region',   # Melt mass / mass_melt_region (0 to 1)
     'radius_rheological',          # Radius where the melt fraction equals the critical value (m)
     'melt_fraction_solid_layer',   # Mean melt fraction of the solid-like layer below radius_rheological (0 to 1)
+    'dmelt_fraction_surface_dtemp',  # d(melt_fraction_surface)/d(T_pot) (1/K)
+    'depth_liquidus',              # Depth where the adiabat crosses the liquidus (m); 0 if it does not
+    'depth_solidus',               # Depth where the adiabat crosses the solidus (m)
 ))
 
 
@@ -167,8 +170,10 @@ def calc_melt_state(temp_potential, grid, critical_melt_fraction):
     else:
         melt_fraction_solid_layer = min(max(solidus_excess[-1] / liq_offset, 0.0), critical_melt_fraction)
 
+    melt_fraction_surface = solidus_excess[0] / liq_offset
+    inside_melting_range  = 0.0 < melt_fraction_surface < 1.0
     return MeltState(
-        melt_fraction_surface=min(max(solidus_excess[0] / liq_offset, 0.0), 1.0),
+        melt_fraction_surface=min(max(melt_fraction_surface, 0.0), 1.0),
         melt_fraction_bulk=mass_melt / grid.mass_mantle,
         mass_melt=mass_melt,
         dmass_melt_dtemp=dmass_melt_dtemp,
@@ -179,4 +184,82 @@ def calc_melt_state(temp_potential, grid, critical_melt_fraction):
         melt_fraction_melt_region=melt_fraction_melt_region,
         radius_rheological=radius_rheological,
         melt_fraction_solid_layer=melt_fraction_solid_layer,
+        dmelt_fraction_surface_dtemp=(grid.adiabat_factor[0] / liq_offset) if inside_melting_range else 0.0,
+        depth_liquidus=depth_liquidus,
+        depth_solidus=depth_solidus,
     )
+
+
+def melt_in_window(temp_potential, grid, melt, top_depth, bottom_depth):
+    """
+    Mantle mass and melt mass between two depths of the adiabatic mantle.
+
+    Used for the volcanic melt zone beneath a lid. Exact for the piecewise-linear interpolant, so both masses vary
+    continuously with the window and with temperature.
+
+    Parameters
+    ----------
+    temp_potential : float
+        Mantle potential temperature (K).
+    grid : MantleGrid
+    melt : MeltState
+        Melt state at `temp_potential` (supplies the liquidus and solidus crossing depths).
+    top_depth, bottom_depth : float
+        Window (m). The window is empty when bottom_depth <= top_depth.
+
+    Returns
+    -------
+    mass_window : float
+        Mantle mass in the window (kg).
+    mass_melt_window : float
+        Melt mass in the window (kg).
+    """
+    depths = grid.depths
+    top    = min(max(top_depth, 0.0), depths[-1])
+    bottom = min(max(bottom_depth, 0.0), depths[-1])
+    if bottom <= top:
+        return 0.0, 0.0
+    four_pi_rho = 4.0 * np.pi * grid.density
+    mass_window = four_pi_rho * (_integral_to(bottom, depths, grid.r2, grid.cum_r2)
+                                 - _integral_to(top, depths, grid.r2, grid.cum_r2))
+
+    # Fully molten above the liquidus crossing, linear melt fraction between the liquidus and solidus crossings.
+    fully_top, fully_bottom = top, min(bottom, melt.depth_liquidus)
+    molten = 0.0
+    if fully_bottom > fully_top:
+        molten = (_integral_to(fully_bottom, depths, grid.r2, grid.cum_r2)
+                  - _integral_to(fully_top, depths, grid.r2, grid.cum_r2))
+    partial_top, partial_bottom = max(top, melt.depth_liquidus), min(bottom, melt.depth_solidus)
+    partial = 0.0
+    if partial_bottom > partial_top:
+        integrand  = (temp_potential * grid.adiabat_factor - grid.solidus) * grid.r2 / grid.liq_offset
+        cumulative = np.concatenate(([0.0], np.cumsum(0.5 * (integrand[1:] + integrand[:-1]) * np.diff(depths))))
+        partial = (_integral_to(partial_bottom, depths, integrand, cumulative)
+                   - _integral_to(partial_top, depths, integrand, cumulative))
+    mass_melt_window = min(max(four_pi_rho * (molten + partial), 0.0), mass_window)
+    return mass_window, mass_melt_window
+
+
+def melt_fraction_at_depth(temp_potential, grid, depth):
+    """
+    Melt fraction of the adiabat at one depth and its derivatives with respect to temperature and depth.
+
+    Returns
+    -------
+    melt_fraction : float
+        Clipped to [0, 1].
+    dmelt_fraction_dtemp : float
+        (1/K); 0 outside the melting range.
+    dmelt_fraction_ddepth : float
+        (1/m); 0 outside the melting range.
+    melt_fraction_unclipped : float
+        (T_adiabat - T_solidus) / liquidus offset, not clipped.
+    """
+    depth = min(max(depth, 0.0), grid.depths[-1])
+    solidus, dsolidus_ddepth = solidus_temperature(depth, grid.gravity, grid.density, grid.thermo)
+    adiabat_factor = 1.0 + grid.adiabat_slope * depth
+    melt_fraction = (temp_potential * adiabat_factor - solidus) / grid.liq_offset
+    if 0.0 < melt_fraction < 1.0:
+        return (melt_fraction, adiabat_factor / grid.liq_offset,
+                (temp_potential * grid.adiabat_slope - dsolidus_ddepth) / grid.liq_offset, melt_fraction)
+    return min(max(melt_fraction, 0.0), 1.0), 0.0, 0.0, melt_fraction

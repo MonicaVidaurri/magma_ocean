@@ -58,10 +58,6 @@ def get_pressure2(
     surface_area    = 4.0 * np.pi * radius_planet**2
     mass_atm_factor = surface_area / gravity
 
-    if mass_melt <= 0.0 or mass_water_total <= 0.0:
-        # No melt to dissolve into: all water is in the atmosphere.
-        return max(mass_water_total, 0.0) * gravity / surface_area, 0.0, partition_coeff_water
-
     # --- Newton-Raphson Root Finder ---
     # We solve for X (mass_frac_water_liquid) such that:
     # F(X) = Total_Water - Water_in_Melt_Region - Water_in_Atmosphere == 0
@@ -70,6 +66,9 @@ def get_pressure2(
     # Water_in_Atmosphere = (Area / gravity) * (X / s)^(1/n)
 
     bulk_capacity = (partition_coeff_water * mass_crystals_melt_region) + mass_melt
+    if bulk_capacity <= 0.0 or mass_water_total <= 0.0:
+        # Nothing to dissolve into: all water is in the atmosphere.
+        return max(mass_water_total, 0.0) * gravity / surface_area, 0.0, partition_coeff_water
     inv_exponent = 1.0 / solubility_exponent
 
     # Initial guess: assume all water is evenly mixed in the mantle
