@@ -55,8 +55,11 @@ initial_spin_multiplier = 1
 initial_semi_major_axis = 0.03849   # (au)
 initial_eccentricity = 0.20
 
+[planet.convection]
+tectonic_mode = "stagnant_lid"
+
 [planet.atmosphere.escape]
 xuv_model = 1
-source_frac_H = 0.666               # H2O dissociation source (2/3 Hydrogen)
-source_frac_O = 0.333               # (1/3 Oxygen)
-diffusion_scaling = 4.8e19          # Scale for H-O drag models
+#source_frac_H = 0.666               # H2O dissociation source (2/3 Hydrogen)
+#source_frac_O = 0.333               # (1/3 Oxygen)
+#diffusion_scaling = 4.8e19          # Scale for H-O drag models
